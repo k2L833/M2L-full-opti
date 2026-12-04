@@ -24,4 +24,4 @@ Windows peut afficher « Windows a protégé votre ordinateur » : clique **Info
 ## Pour les développeurs
 
 - `app/` : application Windows (Electron) · `engine/` : moteur PowerShell et interface · `build/` : construction de l'installateur
-- Publier une version : ajouter `build/notes/X.Y.Z.md` puis envoyer le tag `vX.Y.Z`. Le robot GitHub (`.github/workflows/release.yml`) construit et publie l'installateur.
+- Publier une version : ajouter `build/notes/X.Y.Z.md` et mettre `X.Y.Z` dans `version.txt` sur `main`. Le robot GitHub (`.github/workflows/release.yml`) construit et publie l'installateur.
