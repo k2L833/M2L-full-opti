@@ -16,6 +16,11 @@ let server = null, win = null, tray = null, quitting = false, PORT = 0, TOKEN = 
 let ramTimer = null, statsTimer = null, updTimer = null, drvTimer = null;
 let UPD = {}; try { UPD = require('./update-config.json'); } catch { }
 
+// Mode graphique sans échec : activé par --safe-gpu, ou tout seul après un plantage du moteur graphique
+let SAFE_GPU = process.argv.includes('--safe-gpu');
+try { SAFE_GPU = SAFE_GPU || !!JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'app_settings.json'), 'utf8')).safeGpu; } catch { }
+if (SAFE_GPU) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('in-process-gpu'); app.commandLine.appendSwitch('disable-gpu-compositing'); }
+
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.on('second-instance', () => showWin());
 
@@ -307,6 +312,13 @@ async function start() {
   drvTimer = setInterval(() => driverTick(false), 60 * 60 * 1000);
   updTimer = setInterval(() => checkUpdates(false), 6 * 3600 * 1000);
 }
+
+// Si le moteur graphique plante (pilote cassé, PC sans carte graphique…), on passe en rendu logiciel au prochain lancement
+let gpuCrashes = 0;
+app.on('child-process-gone', (_e, d) => {
+  if (d.type !== 'GPU' || d.reason === 'clean-exit' || SAFE_GPU) return;
+  if (++gpuCrashes >= 2 && !settings.safeGpu) { settings.safeGpu = true; saveSettings(); }
+});
 
 ipcMain.on('m2l:quit', () => { quitting = true; app.quit(); });
 ipcMain.on('m2l:settings:get', (e) => { e.returnValue = { drvCheck: !!settings.drvCheck, drvInstall: !!settings.drvInstall }; });

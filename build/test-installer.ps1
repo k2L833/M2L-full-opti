@@ -22,9 +22,9 @@ $fv = (Get-Item $exe).VersionInfo
 if ($fv.ProductName -eq 'M2L Opti') { Ok "infos du .exe : $($fv.ProductName) $($fv.FileVersion) · $($fv.CompanyName)" } else { Ko "infos du .exe : '$($fv.ProductName)'" }
 
 Title 'Lancement de l''application (mode démo)'
-# Les robots GitHub n'ont ni écran ni carte graphique : on lance sans accélération graphique, avec le journal.
+# Les robots GitHub n'ont pas de carte graphique : on lance en mode graphique sans échec (rendu logiciel), avec le journal.
 $log = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) 'm2l-app.log'
-$app = Start-Process -FilePath $exe -ArgumentList '--demo', '--disable-gpu', '--disable-gpu-compositing', '--enable-logging=file', "--log-file=`"$log`"" -PassThru
+$app = Start-Process -FilePath $exe -ArgumentList '--demo', '--safe-gpu', '--no-sandbox', '--enable-logging=file', "--log-file=`"$log`"" -PassThru
 Start-Sleep 25
 if (-not $app.HasExited) { Ok 'application ouverte depuis 25 s' } else {
   Ko ("application fermée (code 0x{0:X8})" -f $app.ExitCode)
