@@ -77,6 +77,7 @@ body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
   <span class="tag mono" id="mode">connexion…</span>
   <nav class="tabs" role="tablist">
    <button role="tab" data-view="buffer" aria-selected="true">Buffer</button>
+   <button role="tab" data-view="scan" aria-selected="false">Scan santé</button>
    <button role="tab" data-view="boost" aria-selected="false">Booster</button>
    <button role="tab" data-view="clean" aria-selected="false">Nettoyage</button>
    <button role="tab" data-view="apps" aria-selected="false">Applis</button>
@@ -229,6 +230,7 @@ body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
    <p style="margin:10px 0 0;font-size:12px;color:var(--mut)">Chaque bouton ouvre la page du mod : clique « Install » dessus avec Windhawk installé.</p></div>
  </section>
 
+ <section class="box pane view" id="v-scan" hidden></section>
  <section class="box pane view" id="v-boost" hidden></section>
  <section class="box pane view" id="v-clean" hidden></section>
  <section class="box pane view" id="v-apps" hidden></section>
@@ -456,7 +458,7 @@ document.addEventListener('keydown',e=>{if($('modal').style.display==='grid'){if
 
 /* ---------- onglets ---------- */
 let diagLoaded=false,whLoaded=false;
-window.M2L={hooks:{},api,log,ask,isBusy:()=>busy,setBusy:v=>{busy=v}};
+window.M2L={hooks:{},api,log,ask,show,isBusy:()=>busy,setBusy:v=>{busy=v}};
 function show(v){
  if(!$('v-'+v))v='buffer';
  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===v));

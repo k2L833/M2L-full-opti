@@ -905,6 +905,241 @@ Start-Service $svcs -ErrorAction SilentlyContinue
 '@ }
 }
 
+# ===========================================================================
+# SCAN SANTÉ : ce qui bride vraiment les performances
+# ===========================================================================
+$DispHelper = $false
+try {
+  Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class M2LDisp {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DISPLAY_DEVICE { public int cb; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString; public int StateFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DEVMODE { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName; public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields; public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput; public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName; public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string dev, uint i, ref DISPLAY_DEVICE dd, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string dev, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr lParam);
+  public class Info { public string Name, Gpu; public int W, H, Hz, MaxHz; public bool Primary; }
+  static int MaxHz(string dev, DEVMODE cur) {
+    int max = cur.dmDisplayFrequency; var m = new DEVMODE(); m.dmSize = (short)Marshal.SizeOf(m);
+    for (int k = 0; EnumDisplaySettings(dev, k, ref m); k++)
+      if (m.dmPelsWidth == cur.dmPelsWidth && m.dmPelsHeight == cur.dmPelsHeight && m.dmBitsPerPel == cur.dmBitsPerPel && m.dmDisplayFrequency > max && m.dmDisplayFrequency < 1000) max = m.dmDisplayFrequency;
+    return max;
+  }
+  public static List<Info> List() {
+    var r = new List<Info>(); var dd = new DISPLAY_DEVICE(); dd.cb = Marshal.SizeOf(dd);
+    for (uint i = 0; EnumDisplayDevices(null, i, ref dd, 0); i++) {
+      if ((dd.StateFlags & 1) != 0) {
+        var cur = new DEVMODE(); cur.dmSize = (short)Marshal.SizeOf(cur);
+        if (EnumDisplaySettings(dd.DeviceName, -1, ref cur))
+          r.Add(new Info { Name = dd.DeviceName, Gpu = dd.DeviceString, W = cur.dmPelsWidth, H = cur.dmPelsHeight, Hz = cur.dmDisplayFrequency, MaxHz = MaxHz(dd.DeviceName, cur), Primary = (dd.StateFlags & 4) != 0 });
+      }
+      dd.cb = Marshal.SizeOf(dd);
+    }
+    return r;
+  }
+  public static int SetMax(string dev) {
+    var cur = new DEVMODE(); cur.dmSize = (short)Marshal.SizeOf(cur);
+    if (!EnumDisplaySettings(dev, -1, ref cur)) return -99;
+    int max = MaxHz(dev, cur); if (max == cur.dmDisplayFrequency) return 0;
+    cur.dmDisplayFrequency = max; cur.dmFields = 0x400000;
+    return ChangeDisplaySettingsEx(dev, ref cur, IntPtr.Zero, 0x01, IntPtr.Zero);
+  }
+}
+'@
+  $DispHelper = $true
+} catch {}
+
+function Get-DriveMedia([string]$letter) {
+  try {
+    $p = Get-Partition -DriveLetter $letter -ErrorAction Stop | Select-Object -First 1
+    $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$($p.DiskNumber)" } | Select-Object -First 1
+    return "$($pd.MediaType)"
+  } catch { return '' }
+}
+function Get-GameDrives {
+  $dirs = New-Object System.Collections.Generic.List[string]
+  try {
+    $sp = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
+    $vdf = Join-Path ($sp -replace '/', '\') 'steamapps\libraryfolders.vdf'
+    if (Test-Path $vdf) { foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) { $dirs.Add(($m.Groups[1].Value -replace '\\\\', '\')) } }
+  } catch {}
+  foreach ($f in @(Get-ChildItem "$env:ProgramData\Epic\EpicGamesLauncher\Data\Manifests" -Filter *.item -ErrorAction SilentlyContinue)) {
+    try { $j = Get-Content $f.FullName -Raw | ConvertFrom-Json; if ($j.InstallLocation) { $dirs.Add($j.InstallLocation) } } catch {}
+  }
+  return @($dirs | Where-Object { $_ -match '^[A-Za-z]:' } | ForEach-Object { $_.Substring(0, 1).ToUpper() } | Sort-Object -Unique)
+}
+
+function New-Check($id, $cat, $status, $title, $detail, $impact, $fix) {
+  return [ordered]@{ id = $id; cat = $cat; status = $status; title = $title; detail = $detail; impact = $impact; fix = $fix }
+}
+
+function Get-Health {
+  if ($Demo) {
+    $c = @(
+      (New-Check 'hz' 'Écran' 'bad' "Ton écran est en 60 Hz alors qu'il peut faire 144 Hz" 'Écran principal : 2560×1440 à 60 Hz. Il accepte jusqu''à 144 Hz.' 'Gros gain' ([ordered]@{ type = 'auto'; label = 'Passer en 144 Hz' }))
+      (New-Check 'xmp' 'Mémoire' 'bad' 'Ta RAM tourne à sa vitesse de base (XMP/EXPO désactivé)' 'DDR5 réglée à 4800 MT/s. Tes barrettes sont prévues pour 6000 MT/s.' 'Gros gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Redémarre, entre dans le BIOS (touche Suppr ou F2 au démarrage), active le profil XMP (Intel) ou EXPO (AMD), puis enregistre (F10)." }))
+      (New-Check 'drv' 'Carte graphique' 'warn' 'Pilote graphique de plus de 6 mois' 'Pilote du 12/04/2026. Les nouveaux pilotes corrigent souvent des bugs et améliorent les jeux récents.' 'Gain moyen' ([ordered]@{ type = 'link'; label = 'Télécharger le pilote'; url = 'https://www.nvidia.com/fr-fr/drivers/' }))
+      (New-Check 'gamesdisk' 'Stockage' 'warn' 'Des jeux sont installés sur un disque dur classique' 'Bibliothèque Steam sur D: (disque dur). Les chargements et les micro-saccades sont bien pires que sur un SSD.' 'Gain moyen' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Dans Steam : clic droit sur le jeu > Propriétés > Fichiers installés > Déplacer le dossier d'installation vers ton SSD." }))
+      (New-Check 'startup' 'Arrière-plan' 'warn' '11 programmes se lancent au démarrage' 'Chacun consomme de la RAM et du CPU en fond, même pendant tes parties.' 'Petit gain' ([ordered]@{ type = 'tab'; label = 'Ouvrir Nettoyage'; tab = 'clean' }))
+      (New-Check 'overlay' 'Arrière-plan' 'info' 'Overlays actifs : Xbox Game Bar, NVIDIA Overlay' 'Les overlays s''affichent par-dessus les jeux et coûtent un peu de performances. Garde ceux que tu utilises.' 'Petit gain' $null)
+      (New-Check 'channel' 'Mémoire' 'ok' 'RAM en double canal' '2 barrettes de 16 Go.' '' $null)
+      (New-Check 'pcie' 'Carte graphique' 'ok' 'Carte graphique branchée en PCIe x16' 'Elle utilise toutes ses lignes.' '' $null)
+      (New-Check 'rebar' 'Carte graphique' 'ok' 'Resizable BAR activé' 'Le processeur accède à toute la mémoire vidéo.' '' $null)
+      (New-Check 'diskfree' 'Stockage' 'ok' 'Espace libre correct sur C:' '212 Go libres sur 930 Go.' '' $null)
+      (New-Check 'power' 'Windows' 'ok' 'Plan d''alimentation performant' 'Plan actif : Performances optimales.' '' $null)
+      (New-Check 'gamemode' 'Windows' 'ok' 'Mode Jeu de Windows activé' '' '' $null)
+      (New-Check 'reboot' 'Windows' 'ok' 'Aucun redémarrage en attente' '' '' $null)
+      (New-Check 'temp' 'Carte graphique' 'ok' 'Température GPU normale' '52 °C en ce moment.' '' $null)
+    )
+    return [ordered]@{ checks = $c; laptop = $false; demo = $true }
+  }
+
+  $checks = New-Object System.Collections.Generic.List[object]
+  $laptop = [bool](Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+  $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
+  $dgpu = $gpus | Where-Object { $_.Name -match 'NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Arc A|Arc B' } | Select-Object -First 1
+
+  # --- Écran : fréquence et branchement ---
+  if ($DispHelper) {
+    foreach ($d in @([M2LDisp]::List())) {
+      $tag = if ($d.Primary) { 'Écran principal' } else { "Écran $($d.Name -replace '\\\\\.\\', '')" }
+      if ($d.MaxHz -gt $d.Hz + 4) {
+        $checks.Add((New-Check "hz|$($d.Name)" 'Écran' 'bad' "Ton écran est en $($d.Hz) Hz alors qu'il peut faire $($d.MaxHz) Hz" "$tag : $($d.W)×$($d.H) à $($d.Hz) Hz. Il accepte jusqu'à $($d.MaxHz) Hz : tes jeux sont plafonnés et paraissent moins fluides." 'Gros gain' ([ordered]@{ type = 'auto'; label = "Passer en $($d.MaxHz) Hz"; target = $d.Name })))
+      } else {
+        $checks.Add((New-Check "hz|$($d.Name)" 'Écran' 'ok' "Écran à sa fréquence maximale ($($d.Hz) Hz)" "$tag : $($d.W)×$($d.H)." '' $null))
+      }
+      if ($d.Primary -and $dgpu -and -not $laptop -and $d.Gpu -match 'Intel|UHD|Iris|Radeon\(TM\) Graphics|Radeon Graphics' -and $d.Gpu -notmatch 'Arc') {
+        $checks.Add((New-Check 'cable' 'Écran' 'bad' "Ton écran est branché sur la carte mère, pas sur la carte graphique" "L'image passe par le processeur graphique intégré ($($d.Gpu)) au lieu de ta $($dgpu.Name)." 'Gros gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Éteins le PC et branche le câble de l'écran sur les prises de la carte graphique (les prises horizontales plus bas, à l'arrière de la tour), pas sur celles de la carte mère." })))
+      }
+    }
+  }
+
+  # --- Mémoire ---
+  $mods = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
+  if ($mods.Count) {
+    $mt = [int]$mods[0].SMBIOSMemoryType; $conf = [int]$mods[0].ConfiguredClockSpeed; $rated = [int]$mods[0].Speed
+    $type = switch ($mt) { 26 { 'DDR4' } 34 { 'DDR5' } default { 'RAM' } }
+    $base = ($type -eq 'DDR4' -and $conf -le 2666) -or ($type -eq 'DDR5' -and $conf -le 4800)
+    if ($base -and -not $laptop) {
+      $more = if ($rated -gt $conf) { " Tes barrettes sont prévues pour $rated MT/s." } else { '' }
+      $checks.Add((New-Check 'xmp' 'Mémoire' 'bad' 'Ta RAM tourne à sa vitesse de base (XMP/EXPO désactivé ?)' "$type réglée à $conf MT/s.$more Dans les jeux qui dépendent du processeur, activer le profil peut donner 10 à 20 % de FPS." 'Gros gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Redémarre et entre dans le BIOS (touche Suppr ou F2 au démarrage). Active le profil XMP (Intel) ou EXPO / DOCP (AMD), puis enregistre avec F10. Si le PC ne démarre plus, il revient tout seul aux réglages de base après quelques essais." })))
+    } else {
+      $checks.Add((New-Check 'xmp' 'Mémoire' 'ok' "RAM à $conf MT/s" "$type." '' $null))
+    }
+    if ($mods.Count -eq 1 -and -not $laptop) {
+      $checks.Add((New-Check 'channel' 'Mémoire' 'bad' 'RAM en simple canal (une seule barrette)' "Une seule barrette de $([math]::Round($mods[0].Capacity / 1GB)) Go : la bande passante mémoire est divisée par deux." 'Gros gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Ajoute une deuxième barrette identique (même taille, même vitesse) dans le bon emplacement : en général les emplacements 2 et 4 (A2 et B2) — regarde le manuel de ta carte mère." })))
+    } else {
+      $checks.Add((New-Check 'channel' 'Mémoire' 'ok' "RAM en $($mods.Count) barrettes" "$($mods.Count) × $([math]::Round($mods[0].Capacity / 1GB)) Go." '' $null))
+    }
+  }
+
+  # --- Stockage ---
+  $sys = Get-Volume -DriveLetter ($env:SystemDrive.Substring(0, 1)) -ErrorAction SilentlyContinue
+  if ($sys -and $sys.Size) {
+    $pct = $sys.SizeRemaining / $sys.Size * 100; $free = [math]::Round($sys.SizeRemaining / 1GB)
+    $st = if ($pct -lt 8) { 'bad' } elseif ($pct -lt 15) { 'warn' } else { 'ok' }
+    $checks.Add((New-Check 'diskfree' 'Stockage' $st $(if ($st -eq 'ok') { "Espace libre correct sur $($env:SystemDrive)" } else { "Disque système presque plein ($free Go libres)" }) "$free Go libres sur $([math]::Round($sys.Size / 1GB)) Go. Sous 15 % libres, Windows et les jeux ralentissent." $(if ($st -eq 'ok') { '' } else { 'Gain moyen' }) $(if ($st -eq 'ok') { $null } else { [ordered]@{ type = 'tab'; label = 'Ouvrir Nettoyage'; tab = 'clean' } })))
+  }
+  $hdd = @(Get-GameDrives | Where-Object { (Get-DriveMedia $_) -eq 'HDD' })
+  if ($hdd.Count) {
+    $checks.Add((New-Check 'gamesdisk' 'Stockage' 'warn' 'Des jeux sont installés sur un disque dur classique' "Bibliothèque de jeux sur $(($hdd | ForEach-Object { "$($_):" }) -join ', ') (disque dur). Les chargements et les micro-saccades sont bien pires que sur un SSD." 'Gain moyen' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Dans Steam : clic droit sur le jeu > Propriétés > Fichiers installés > Déplacer le dossier d'installation vers ton SSD. Dans Epic : désinstalle puis réinstalle le jeu sur le SSD." })))
+  }
+
+  # --- Carte graphique ---
+  foreach ($g in @($dgpu)) {
+    if (-not $g) { continue }
+    if ($g.DriverDate) {
+      $days = ((Get-Date) - $g.DriverDate).Days
+      if ($days -gt 180) {
+        $url = if ($g.Name -match 'NVIDIA|GeForce|RTX|GTX') { 'https://www.nvidia.com/fr-fr/drivers/' } elseif ($g.Name -match 'Radeon') { 'https://www.amd.com/fr/support/download/drivers.html' } else { 'https://www.intel.fr/content/www/fr/fr/download-center/home.html' }
+        $checks.Add((New-Check 'drv' 'Carte graphique' $(if ($days -gt 365) { 'bad' } else { 'warn' }) "Pilote graphique de plus de $([math]::Floor($days / 30)) mois" "Pilote du $($g.DriverDate.ToString('dd/MM/yyyy')) pour ta $($g.Name). Les nouveaux pilotes corrigent des bugs et optimisent les jeux récents." 'Gain moyen' ([ordered]@{ type = 'link'; label = 'Télécharger le pilote'; url = $url })))
+      } else {
+        $checks.Add((New-Check 'drv' 'Carte graphique' 'ok' 'Pilote graphique récent' "Pilote du $($g.DriverDate.ToString('dd/MM/yyyy'))." '' $null))
+      }
+    }
+  }
+  $smi = @("$env:SystemRoot\System32\nvidia-smi.exe", "$env:ProgramFiles\NVIDIA Corporation\NVSMI\nvidia-smi.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($smi) {
+    try {
+      $v = ((& $smi --query-gpu=temperature.gpu,pcie.link.width.current,pcie.link.width.max,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1) -split ',\s*')
+      $temp = [int]$v[0]; $wc = [int]$v[1]; $wm = [int]$v[2]; $vram = [int]$v[3]
+      if ($temp -ge 83) { $checks.Add((New-Check 'temp' 'Carte graphique' 'warn' "Carte graphique chaude ($temp °C)" 'Au-delà de 83 °C, elle baisse sa fréquence pour se protéger.' 'Gain moyen' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Dépoussière la tour et les ventilateurs, vérifie que l'air circule (ventilos d'entrée et de sortie), et règle une courbe de ventilation plus forte dans MSI Afterburner." }))) }
+      else { $checks.Add((New-Check 'temp' 'Carte graphique' 'ok' 'Température GPU normale' "$temp °C en ce moment." '' $null)) }
+      if ($wm -ge 8 -and $wc -gt 0 -and $wc -lt $wm) {
+        $checks.Add((New-Check 'pcie' 'Carte graphique' 'warn' "Carte graphique en PCIe x$wc au lieu de x$wm" 'Elle n''utilise pas toutes ses lignes : mauvais emplacement, riser ou carte mal enfoncée.' 'Gain moyen' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "PC éteint et débranché : vérifie que la carte graphique est bien enfoncée dans le premier emplacement PCIe x16 (le plus proche du processeur). Si tu utilises un câble riser, vérifie qu'il est en PCIe 4.0 x16." })))
+      } elseif ($wm -ge 8) { $checks.Add((New-Check 'pcie' 'Carte graphique' 'ok' "Carte graphique branchée en PCIe x$wc" 'Elle utilise toutes ses lignes.' '' $null)) }
+      $q = (& $smi -q -d MEMORY 2>$null) -join "`n"
+      if ($q -match 'BAR1 Memory Usage\s*\n\s*Total\s*:\s*(\d+)\s*MiB') {
+        $bar = [int]$Matches[1]
+        if ($bar -le 256 -and $vram -gt 2048) { $checks.Add((New-Check 'rebar' 'Carte graphique' 'warn' 'Resizable BAR désactivé' 'Le processeur ne voit qu''une petite fenêtre de la mémoire vidéo. Selon les jeux, l''activer donne jusqu''à 5 à 10 % de FPS.' 'Gain moyen' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Dans le BIOS : active « Above 4G Decoding » puis « Re-Size BAR Support » (ou « Smart Access Memory » chez AMD). Le BIOS doit être en mode UEFI (CSM désactivé)." }))) }
+        else { $checks.Add((New-Check 'rebar' 'Carte graphique' 'ok' 'Resizable BAR activé' 'Le processeur accède à toute la mémoire vidéo.' '' $null)) }
+      }
+    } catch {}
+  }
+
+  # --- Windows ---
+  $pw = (powercfg /getactivescheme) -join ' '
+  if ($pw -match 'a1841308-3541-4fab-bc81-f71556f20b4a') {
+    $checks.Add((New-Check 'power' 'Windows' 'bad' "Plan d'alimentation « Économie d'énergie »" 'Le processeur est bridé pour consommer moins.' 'Gros gain' ([ordered]@{ type = 'auto'; label = 'Passer en performances' })))
+  } else {
+    $name = if ($pw -match '\((.+)\)') { $Matches[1] } else { '' }
+    $checks.Add((New-Check 'power' 'Windows' 'ok' "Plan d'alimentation correct" "Plan actif : $name." '' $null))
+  }
+  $gm = (Get-ItemProperty 'HKCU:\Software\Microsoft\GameBar' -ErrorAction SilentlyContinue).AutoGameModeEnabled
+  if ($gm -eq 0) { $checks.Add((New-Check 'gamemode' 'Windows' 'warn' 'Mode Jeu de Windows désactivé' 'Il donne la priorité au jeu et bloque Windows Update pendant tes parties.' 'Petit gain' ([ordered]@{ type = 'auto'; label = 'Activer le mode Jeu' }))) }
+  else { $checks.Add((New-Check 'gamemode' 'Windows' 'ok' 'Mode Jeu de Windows activé' '' '' $null)) }
+  if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) {
+    $checks.Add((New-Check 'reboot' 'Windows' 'warn' 'Un redémarrage est en attente' 'Des mises à jour attendent un redémarrage pour finir de s''installer, et tournent parfois en fond en attendant.' 'Petit gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = 'Redémarre le PC (Démarrer > Marche/Arrêt > Mettre à jour et redémarrer) avant ta prochaine session de jeu.' })))
+  } else { $checks.Add((New-Check 'reboot' 'Windows' 'ok' 'Aucun redémarrage en attente' '' '' $null)) }
+  $os = Get-CimInstance Win32_OperatingSystem
+  $up = ((Get-Date) - $os.LastBootUpTime).Days
+  if ($up -ge 7) { $checks.Add((New-Check 'uptime' 'Windows' 'info' "PC allumé depuis $up jours sans redémarrer" 'Le démarrage rapide de Windows ne remet pas tout à zéro quand tu « éteins ». Un vrai redémarrage de temps en temps vide la mémoire et relance les pilotes.' 'Petit gain' $null)) }
+  $pf = @(Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue)
+  $auto = (Get-CimInstance Win32_ComputerSystem).AutomaticManagedPagefile
+  if (-not $pf.Count -and -not $auto) {
+    $checks.Add((New-Check 'pagefile' 'Windows' 'bad' "Fichier d'échange désactivé" 'Sans lui, certains jeux plantent quand la RAM est pleine (erreurs « mémoire insuffisante »).' 'Stabilité' ([ordered]@{ type = 'auto'; label = 'Remettre en automatique' })))
+  }
+  try {
+    $dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop
+    if ($dg.VirtualizationBasedSecurityStatus -eq 2 -and @($dg.SecurityServicesRunning) -contains 2) {
+      $checks.Add((New-Check 'vbs' 'Windows' 'info' 'Intégrité de la mémoire (VBS) activée' 'C''est une protection de sécurité de Windows. Elle coûte en général quelques % de FPS. M2L ne la désactive pas : à toi de choisir entre sécurité et ces quelques %.' 'Petit gain' ([ordered]@{ type = 'guide'; label = 'Où la trouver'; text = 'Sécurité Windows > Sécurité de l''appareil > Isolation du noyau > Intégrité de la mémoire. Laisse-la activée si tu n''es pas sûr.' })))
+    }
+  } catch {}
+
+  # --- Arrière-plan ---
+  $runs = @(Get-Startup | Where-Object { $_.on }).Count
+  if ($runs -gt 8) { $checks.Add((New-Check 'startup' 'Arrière-plan' 'warn' "$runs programmes se lancent au démarrage" 'Chacun consomme de la RAM et du CPU en fond, même pendant tes parties.' 'Petit gain' ([ordered]@{ type = 'tab'; label = 'Ouvrir Nettoyage'; tab = 'clean' }))) }
+  else { $checks.Add((New-Check 'startup' 'Arrière-plan' 'ok' "$runs programmes au démarrage" 'C''est raisonnable.' '' $null)) }
+  $ov = @{ 'GameBar' = 'Xbox Game Bar'; 'NVIDIA Overlay' = 'NVIDIA Overlay'; 'RadeonSoftware' = 'AMD Adrenalin'; 'MSIAfterburner' = 'MSI Afterburner'; 'RTSS' = 'RivaTuner'; 'overwolf' = 'Overwolf'; 'Medal' = 'Medal' }
+  $act = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $ov.ContainsKey($_.ProcessName) } | ForEach-Object { $ov[$_.ProcessName] } | Sort-Object -Unique)
+  if ($act.Count) { $checks.Add((New-Check 'overlay' 'Arrière-plan' 'info' "Overlays actifs : $($act -join ', ')" 'Les overlays s''affichent par-dessus les jeux et coûtent un peu de performances. Garde seulement ceux que tu utilises.' 'Petit gain' $null)) }
+
+  return [ordered]@{ checks = @($checks.ToArray()); laptop = $laptop; demo = $false }
+}
+
+function Invoke-HealthFix([string]$id) {
+  if ($Demo) { Start-Sleep -Milliseconds 700; return @{ ok = $true; lines = @("[démo] Correction « $id » appliquée") } }
+  $kind, $target = $id -split '\|', 2
+  switch ($kind) {
+    'hz' {
+      if (-not $DispHelper) { return @{ ok = $false; lines = @('Réglage de l''écran indisponible.') } }
+      $r = [M2LDisp]::SetMax($target)
+      if ($r -eq 0) { $d = @([M2LDisp]::List()) | Where-Object { $_.Name -eq $target } | Select-Object -First 1; return @{ ok = $true; lines = @("Écran réglé sur $($d.Hz) Hz") } }
+      return @{ ok = $false; lines = @("L'écran a refusé ce réglage (code $r). Règle-le dans Paramètres > Affichage > Affichage avancé.") }
+    }
+    'power' { $r = Invoke-Module 'power' 'apply'; if ($r.ok) { $State.applied['power'] = $true; Save-State }; return $r }
+    'gamemode' { New-ItemProperty -Path 'HKCU:\Software\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -PropertyType DWord -Force | Out-Null; return @{ ok = $true; lines = @('Mode Jeu activé') } }
+    'pagefile' {
+      $cs = Get-CimInstance Win32_ComputerSystem
+      Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true } -ErrorAction SilentlyContinue
+      return @{ ok = $true; lines = @("Fichier d'échange remis en automatique : redémarre le PC pour l'appliquer.") }
+    }
+    default { return @{ ok = $false; lines = @('Correction inconnue.') } }
+  }
+}
+
 function Get-ModulesPayload {
   $out = New-Object System.Collections.Generic.List[object]
   foreach ($m in $Modules) {
@@ -1077,6 +1312,14 @@ while ($running -and $listener.IsListening) {
         if (-not $jid) { Send-Json $ctx 409 @{ error = 'Une tâche est déjà en cours.' }; break }
         Write-BufLog "repair $id"
         Send-Json $ctx 200 ([ordered]@{ job = $jid })
+      }
+      'GET /api/health' { Write-Host '  > scan sante'; Send-Json $ctx 200 (Get-Health) }
+      'POST /api/health' {
+        $b = Read-Body $req; $id = [string]$b.id
+        if (-not $Demo -and -not $IsAdmin) { Send-Json $ctx 403 @{ error = 'Lance M2L Opti en administrateur.' }; break }
+        $res = Invoke-HealthFix $id
+        Write-BufLog ("health-fix $id | " + ($res.lines -join ' | '))
+        Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) })
       }
       'GET /api/job' { Send-Json $ctx 200 (Get-M2LJob ([string]$req.QueryString['id'])) }
       'POST /api/windhawk' {

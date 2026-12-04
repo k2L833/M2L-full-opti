@@ -329,4 +329,59 @@ async function liveLoop() {
   Hw.timer = setTimeout(liveLoop, 2000);
 }
 M.hooks.hw = () => { if (!Hw.d) loadHw(); else liveLoop(); };
+
+/* =====================================================================
+   SCAN SANTÉ
+   ===================================================================== */
+const S = { d: null, busy: false, open: new Set() };
+async function loadScan() {
+  const v = $('v-scan');
+  S.busy = true; drawScan();
+  const line = log('SCAN', 'Analyse du PC : écran, mémoire, stockage, carte graphique, Windows…', 'busy');
+  try { S.d = await api('/api/health'); line.className = 'ln ok'; line.querySelector('.pb i').style.width = '100%';
+    const c = S.d.checks; log('SCAN', `TERMINÉ │ ${c.filter(x => x.status === 'bad').length} important(s) │ ${c.filter(x => x.status === 'warn').length} à améliorer │ ${c.filter(x => x.status === 'ok').length} OK`, 'ok'); }
+  catch (e) { line.className = 'ln err'; log('ERREUR', 'Scan : ' + e.message, 'err'); }
+  S.busy = false; drawScan();
 }
+function drawScan() {
+  const v = $('v-scan');
+  if (!S.d) { put(v, h('div', { class: 'hd' }, h('h1', { text: 'SCAN SANTÉ' })),
+      h('div', { class: 'scanhero' }, h('div', { class: 'radar' + (S.busy ? ' on' : '') }, h('i'), h('i'), h('i')),
+        h('div', {}, h('b', { text: S.busy ? 'Analyse en cours…' : 'Trouve ce qui bride vraiment ton PC' }),
+          h('p', { text: 'Fréquence de l\'écran, câble mal branché, RAM sans XMP ou en simple canal, pilote ancien, carte graphique en x8, Resizable BAR, disque plein, jeux sur disque dur, surchauffe, programmes en fond… Le scan ne modifie rien.' }),
+          h('button', { class: 'btn ap big', text: S.busy ? 'Analyse…' : 'Lancer le scan', disabled: S.busy, onclick: loadScan })))); return; }
+  const c = S.d.checks, bad = c.filter(x => x.status === 'bad'), warn = c.filter(x => x.status === 'warn'), info = c.filter(x => x.status === 'info'), ok = c.filter(x => x.status === 'ok');
+  const score = Math.max(0, Math.round(100 - bad.length * 18 - warn.length * 7 - info.length * 2));
+  const col = score >= 85 ? '#3dffc8' : score >= 60 ? '#ffb020' : '#ff4d6d';
+  const verdict = !bad.length && !warn.length ? 'Ton PC est bien réglé' : bad.length ? `${bad.length} problème(s) qui te coûtent des FPS` : 'Quelques réglages à améliorer';
+  const card = x => {
+    const f = x.fix, open = S.open.has(x.id);
+    const btn = !f ? null
+      : f.type === 'auto' ? h('button', { class: 'btn ap', text: f.label, onclick: () => fixScan(x) })
+      : f.type === 'link' ? h('a', { class: 'btn rv', href: f.url, target: '_blank', rel: 'noopener', text: f.label + ' ↗' })
+      : f.type === 'tab' ? h('button', { class: 'btn rv', text: f.label, onclick: () => M.show && M.show(f.tab) })
+      : h('button', { class: 'btn rv', text: open ? 'Masquer' : f.label, onclick: () => { open ? S.open.delete(x.id) : S.open.add(x.id); drawScan(); } });
+    return h('div', { class: 'hc s-' + x.status },
+      h('div', { class: 'hct' }, h('span', { class: 'hdot' }), h('div', { class: 't' }, h('small', { text: x.cat }), h('b', { text: x.title })),
+        x.impact && x.status !== 'ok' ? h('span', { class: 'imp', text: x.impact }) : null, btn),
+      x.detail ? h('p', { text: x.detail }) : null,
+      f && f.type === 'guide' && open ? h('div', { class: 'guide', text: f.text }) : null);
+  };
+  put(v,
+    h('div', { class: 'hd' }, h('h1', { text: 'SCAN SANTÉ' }), h('button', { class: 'btn rv', text: S.busy ? 'Analyse…' : 'Relancer le scan', disabled: S.busy, onclick: loadScan })),
+    h('div', { class: 'ptop' },
+      h('div', { class: 'score', style: `--p:${score};--sc:${col}` }, h('span', { text: score })),
+      h('div', { class: 'verdict' }, h('b', { text: verdict, style: `color:${col}` }),
+        h('p', { text: `${bad.length} important(s) · ${warn.length} à améliorer · ${ok.length} OK. Les plus gros gains sont en haut. « Corriger » agit tout de suite ; « Voir comment » explique les réglages à faire toi-même (BIOS, câble…).` }))),
+    bad.length ? [h('h4', { class: 'hsec', text: 'Important' }), bad.map(card)] : null,
+    warn.length ? [h('h4', { class: 'hsec', text: 'À améliorer' }), warn.map(card)] : null,
+    info.length ? [h('h4', { class: 'hsec', text: 'Bon à savoir' }), info.map(card)] : null,
+    ok.length ? h('details', { class: 'hok' }, h('summary', { text: `${ok.length} point(s) déjà bien réglés` }), ok.map(card)) : null);
+}
+async function fixScan(x) {
+  const r = await quick('Correction : ' + x.title, () => api('/api/health', { id: x.id }));
+  if (r) { log(r.ok ? 'OK' : 'ERREUR', `SCAN │ ${x.title} │ ${r.ok ? 'CORRIGÉ' : 'ÉCHEC'}`, r.ok ? 'ok' : 'err'); if (r.ok) loadScan(); }
+}
+M.hooks.scan = () => { if (!S.d && !S.busy) drawScan(); };
+}
+
