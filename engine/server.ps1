@@ -1140,6 +1140,102 @@ function Invoke-HealthFix([string]$id) {
   }
 }
 
+# ===========================================================================
+# PILOTES : Windows Update (officiel, signé Microsoft) + outil du fabricant GPU
+# ===========================================================================
+$DrvFile = Join-Path $Data 'drivers_scan.json'
+
+function Get-GpuDriverInfo {
+  if ($Demo) {
+    return [ordered]@{ name = 'NVIDIA GeForce RTX (démo)'; vendor = 'nvidia'; version = '32.0.15.6614'; date = '12/04/2026'; days = 236
+      app = [ordered]@{ installed = $true; label = 'Ouvrir NVIDIA App' } }
+  }
+  $g = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue) | Sort-Object { if ($_.Name -match 'NVIDIA|GeForce|RTX|GTX|Radeon RX|Arc') { 0 } else { 1 } } | Select-Object -First 1
+  if (-not $g) { return $null }
+  $vendor = if ($g.Name -match 'NVIDIA|GeForce|RTX|GTX|Quadro') { 'nvidia' } elseif ($g.Name -match 'Radeon|AMD') { 'amd' } elseif ($g.Name -match 'Intel|Arc|UHD|Iris') { 'intel' } else { 'other' }
+  $app = switch ($vendor) {
+    'nvidia' { $p = "$env:ProgramFiles\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe"; [ordered]@{ installed = (Test-Path $p); label = $(if (Test-Path $p) { 'Ouvrir NVIDIA App' } else { 'Télécharger NVIDIA App' }) } }
+    'amd'    { $p = "$env:ProgramFiles\AMD\CNext\CNext\RadeonSoftware.exe"; [ordered]@{ installed = (Test-Path $p); label = $(if (Test-Path $p) { 'Ouvrir AMD Adrenalin' } else { 'Télécharger AMD Adrenalin' }) } }
+    'intel'  { $p = "${env:ProgramFiles(x86)}\Intel\Driver and Support Assistant\DSATray.exe"; [ordered]@{ installed = (Test-Path $p); label = $(if (Test-Path $p) { 'Ouvrir Intel DSA' } else { 'Installer Intel DSA' }) } }
+    default  { [ordered]@{ installed = $false; label = '' } }
+  }
+  $days = $null; $date = ''
+  if ($g.DriverDate) { $days = ((Get-Date) - $g.DriverDate).Days; $date = $g.DriverDate.ToString('dd/MM/yyyy') }
+  return [ordered]@{ name = $g.Name; vendor = $vendor; version = $g.DriverVersion; date = $date; days = $days; app = $app }
+}
+
+function Get-DriverScan {
+  if ($Demo) {
+    if (-not $script:DemoDrvScanned) { return $null }
+    return [ordered]@{ at = (Get-Date).ToString('dd/MM HH:mm'); items = @(
+      [ordered]@{ id = 'd1'; title = 'Realtek - Network - 10.68.815.2023'; cls = 'Net'; maker = 'Realtek'; date = '15/08/2026'; mb = 2.1 }
+      [ordered]@{ id = 'd2'; title = 'Intel - System - 10.1.19.9'; cls = 'System'; maker = 'INTEL'; date = '02/06/2026'; mb = 0.4 }
+      [ordered]@{ id = 'd3'; title = 'Realtek Semiconductor Corp. - MEDIA - 6.0.9688.1'; cls = 'MEDIA'; maker = 'Realtek'; date = '11/09/2026'; mb = 38.6 }
+      [ordered]@{ id = 'd4'; title = 'NVIDIA - Display - 32.0.15.6094'; cls = 'Display'; maker = 'NVIDIA'; date = '20/01/2026'; mb = 712.0 }) }
+  }
+  if (-not (Test-Path $DrvFile)) { return $null }
+  try { return (Get-Content $DrvFile -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+}
+
+function Start-DriverScan {
+  if ($Demo) { $script:DemoDrvScanned = $true; return Start-M2LJob 'Recherche des pilotes (Windows Update)' 'demo' $null }
+  $out = $DrvFile -replace "'", "''"
+  $code = @"
+"Connexion à Windows Update…"
+`$s = New-Object -ComObject Microsoft.Update.Session
+`$se = `$s.CreateUpdateSearcher(); `$se.ServerSelection = 2
+"Recherche des pilotes disponibles (peut prendre une minute)…"
+`$r = `$se.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
+`$items = @()
+foreach (`$u in `$r.Updates) {
+  `$d = ''; try { `$d = ([datetime]`$u.DriverVerDate).ToString('dd/MM/yyyy') } catch {}
+  `$items += [ordered]@{ id = `$u.Identity.UpdateID; title = `$u.Title; cls = "`$(`$u.DriverClass)"; maker = "`$(`$u.DriverManufacturer)"; date = `$d; mb = [math]::Round([double]`$u.MaxDownloadSize / 1MB, 1) }
+  "Trouvé : `$(`$u.Title)"
+}
+ConvertTo-Json -InputObject ([ordered]@{ at = (Get-Date).ToString('dd/MM HH:mm'); items = @(`$items) }) -Depth 4 | Set-Content -Path '$out' -Encoding UTF8
+"`$(`$items.Count) pilote(s) à mettre à jour."
+"@
+  return Start-M2LJob 'Recherche des pilotes (Windows Update)' $null $code
+}
+
+function Start-DriverInstall($ids) {
+  $clean = @(@($ids) | ForEach-Object { "$_" } | Where-Object { $_ -match '^[0-9a-fA-F-]{36}$|^d\d$' })
+  if (-not $clean.Count) { return $null }
+  if ($Demo) { return Start-M2LJob "Installation de $($clean.Count) pilote(s)" 'demo' $null }
+  $list = ($clean | ForEach-Object { "'$_'" }) -join ','
+  $code = @"
+`$ids = @($list)
+"Point de restauration avant l'installation…"
+try { Checkpoint-Computer -Description 'M2L Opti - pilotes' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop } catch { "(point de restauration ignoré : `$(`$_.Exception.Message))" }
+`$s = New-Object -ComObject Microsoft.Update.Session
+`$se = `$s.CreateUpdateSearcher(); `$se.ServerSelection = 2
+`$r = `$se.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
+`$col = New-Object -ComObject Microsoft.Update.UpdateColl
+foreach (`$u in `$r.Updates) { if (`$ids -contains `$u.Identity.UpdateID) { if (-not `$u.EulaAccepted) { `$u.AcceptEula() }; [void]`$col.Add(`$u); "À installer : `$(`$u.Title)" } }
+if (`$col.Count -eq 0) { "Rien à installer (déjà à jour)."; exit 0 }
+"Téléchargement…"
+`$dl = `$s.CreateUpdateDownloader(); `$dl.Updates = `$col; [void]`$dl.Download()
+"Installation…"
+`$in = `$s.CreateUpdateInstaller(); `$in.Updates = `$col; `$ir = `$in.Install()
+for (`$k = 0; `$k -lt `$col.Count; `$k++) { `$rc = `$ir.GetUpdateResult(`$k).ResultCode; "`$(if (`$rc -eq 2) { 'OK' } else { 'Échec (' + `$rc + ')' }) : `$(`$col.Item(`$k).Title)" }
+if (`$ir.RebootRequired) { "REDÉMARRAGE REQUIS pour terminer." }
+if (Test-Path '$($DrvFile -replace "'", "''")') { Remove-Item '$($DrvFile -replace "'", "''")' -Force }
+if (`$ir.ResultCode -eq 2 -or `$ir.ResultCode -eq 3) { exit 0 } else { exit 1 }
+"@
+  return Start-M2LJob "Installation de $($clean.Count) pilote(s)" $null $code
+}
+
+function Invoke-GpuTool {
+  if ($Demo) { return @{ ok = $true; lines = @('[démo] Outil de la carte graphique ouvert') } }
+  $g = Get-GpuDriverInfo
+  switch ($g.vendor) {
+    'nvidia' { $p = "$env:ProgramFiles\NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe"; if (Test-Path $p) { Start-Process $p; return @{ ok = $true; lines = @('NVIDIA App ouverte : onglet Pilotes > Télécharger.') } } }
+    'amd'    { $p = "$env:ProgramFiles\AMD\CNext\CNext\RadeonSoftware.exe"; if (Test-Path $p) { Start-Process $p; return @{ ok = $true; lines = @('AMD Adrenalin ouvert : Accueil > Rechercher des mises à jour.') } } }
+    'intel'  { $p = "${env:ProgramFiles(x86)}\Intel\Driver and Support Assistant\DSATray.exe"; if (Test-Path $p) { Start-Process 'https://www.intel.com/content/www/us/en/support/intel-driver-support-assistant.html'; return @{ ok = $true; lines = @('Intel DSA ouvert dans ton navigateur.') } } }
+  }
+  return @{ ok = $false; lines = @('Outil non installé.') }
+}
+
 function Get-ModulesPayload {
   $out = New-Object System.Collections.Generic.List[object]
   foreach ($m in $Modules) {
@@ -1320,6 +1416,17 @@ while ($running -and $listener.IsListening) {
         $res = Invoke-HealthFix $id
         Write-BufLog ("health-fix $id | " + ($res.lines -join ' | '))
         Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) })
+      }
+      'GET /api/drivers' { Send-Json $ctx 200 ([ordered]@{ gpu = (Get-GpuDriverInfo); scan = (Get-DriverScan) }) }
+      'POST /api/drivers' {
+        $b = Read-Body $req
+        if (-not $Demo -and -not $IsAdmin) { Send-Json $ctx 403 @{ error = 'Lance M2L Opti en administrateur.' }; break }
+        switch ([string]$b.action) {
+          'scan'    { $jid = Start-DriverScan; if ($jid) { Send-Json $ctx 200 ([ordered]@{ job = $jid }) } else { Send-Json $ctx 409 @{ error = 'Une tâche est déjà en cours.' } } }
+          'install' { $jid = Start-DriverInstall @($b.ids); if ($jid) { Write-BufLog "drivers install $(@($b.ids).Count)"; Send-Json $ctx 200 ([ordered]@{ job = $jid }) } else { Send-Json $ctx 409 @{ error = 'Rien à installer, ou une tâche est déjà en cours.' } } }
+          'gpu'     { $res = Invoke-GpuTool; Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) }) }
+          default   { Send-Json $ctx 400 @{ error = 'action inconnue' } }
+        }
       }
       'GET /api/job' { Send-Json $ctx 200 (Get-M2LJob ([string]$req.QueryString['id'])) }
       'POST /api/windhawk' {

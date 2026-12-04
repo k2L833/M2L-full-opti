@@ -383,5 +383,68 @@ async function fixScan(x) {
   if (r) { log(r.ok ? 'OK' : 'ERREUR', `SCAN │ ${x.title} │ ${r.ok ? 'CORRIGÉ' : 'ÉCHEC'}`, r.ok ? 'ok' : 'err'); if (r.ok) loadScan(); }
 }
 M.hooks.scan = () => { if (!S.d && !S.busy) drawScan(); };
+
+/* =====================================================================
+   PILOTES
+   ===================================================================== */
+const D = { d: null, sel: null, auto: null };
+async function loadDrv() {
+  const v = $('v-drv');
+  if (!D.d) put(v, loading('Lecture des pilotes…'));
+  try { D.d = await api('/api/drivers'); } catch (e) { put(v, loading('Erreur : ' + e.message)); return; }
+  const items = (D.d.scan && D.d.scan.items) || [];
+  if (!D.sel) D.sel = new Set(items.filter(u => !/display/i.test(u.cls)).map(u => u.id));
+  try { D.auto = window.m2lApp?.getSettings?.() || null; } catch { D.auto = null; }
+  drawDrv();
+}
+function drawDrv() {
+  const v = $('v-drv'), g = D.d.gpu, sc = D.d.scan, items = (sc && sc.items) || [];
+  const vendorUrl = { nvidia: 'https://www.nvidia.com/fr-fr/software/nvidia-app/', amd: 'https://www.amd.com/fr/support/download/drivers.html', intel: 'https://www.intel.fr/content/www/fr/fr/support/detect.html' };
+  const old = g && g.days != null && g.days > 180;
+  const gpuBtn = !g || g.vendor === 'other' ? null
+    : g.app.installed ? h('button', { class: 'btn ap', text: g.app.label, onclick: gpuTool })
+    : h('a', { class: 'btn ap', href: vendorUrl[g.vendor], target: '_blank', rel: 'noopener', text: g.app.label + ' ↗' });
+  const sw2 = (key, name, desc) => h('div', { class: 'st' }, h('div', { class: 't' }, h('b', { text: name }), h('small', { text: desc })),
+    sw(D.auto && D.auto[key], e => { D.auto[key] = e.target.checked; if (key === 'drvInstall' && e.target.checked) D.auto.drvCheck = true; window.m2lApp.setSettings({ drvCheck: D.auto.drvCheck, drvInstall: D.auto.drvInstall }); drawDrv(); }, name));
+  put(v,
+    h('div', { class: 'hd' }, h('h1', { text: 'PILOTES' }), h('button', { class: 'btn rv', text: 'Actualiser', onclick: loadDrv })),
+    h('div', { class: 'grid2' },
+      h('div', { style: 'display:grid;gap:12px' },
+        h('div', { class: 'card' }, h('h3', { text: 'Carte graphique' }),
+          g ? [h('div', { class: 'kv2' }, h('span', { text: 'Modèle' }), h('b', { text: g.name }), h('span', { text: 'Version' }), h('b', { text: g.version || '–' }),
+              h('span', { text: 'Date' }), h('b', {}, g.date || '–', g.days != null ? h('span', { class: 'tg' + (old ? ' tgw' : ''), text: old ? `${Math.floor(g.days / 30)} mois` : 'récent' }) : null)),
+            h('p', { class: 'note2', text: 'Pour la carte graphique, le pilote le plus récent vient toujours de l\'outil officiel du fabricant : Windows Update propose souvent une version plus ancienne.' }),
+            h('div', { class: 'foot', style: 'border:0;padding-top:0' }, h('span', { text: old ? 'Une mise à jour est conseillée.' : 'Pilote à jour ou récent.' }), gpuBtn)]
+          : h('div', { class: 'empty', text: 'Carte graphique non détectée.' })),
+        D.auto ? h('div', { class: 'card' }, h('h3', { text: 'Automatique' }),
+          sw2('drvCheck', 'Vérifier les pilotes chaque jour', 'M2L cherche en arrière-plan et te prévient par une notification'),
+          sw2('drvInstall', 'Installer automatiquement', 'Installe tout seul les pilotes Windows Update (sauf carte graphique), avec un point de restauration avant'))
+          : h('div', { class: 'card' }, h('h3', { text: 'Automatique' }), h('p', { class: 'note2', text: 'La vérification automatique fonctionne dans l\'application M2L Opti installée.' }))),
+      h('div', { class: 'card' }, h('h3', { text: 'Autres pilotes (Windows Update)' }),
+        h('p', { class: 'note2', style: 'margin-top:0', text: 'Puce de la carte mère, réseau, son, Bluetooth, USB… Pilotes officiels signés, distribués par Microsoft.' }),
+        !sc ? h('div', { class: 'empty', text: 'Lance une recherche pour voir les pilotes à mettre à jour.' })
+          : !items.length ? h('div', { class: 'empty', text: `Tout est à jour (vérifié le ${sc.at}).` })
+          : h('div', { class: 'lst' }, items.map(u => { const disp = /display/i.test(u.cls);
+              return h('label', { class: 'row' },
+                h('input', { type: 'checkbox', checked: D.sel.has(u.id), onchange: () => { D.sel.has(u.id) ? D.sel.delete(u.id) : D.sel.add(u.id); drawDrv(); } }),
+                h('span', { class: 't' }, h('b', { text: u.title }), h('small', { class: disp ? 'w' : '', text: disp ? 'Carte graphique : préfère l\'outil du fabricant (souvent plus récent)' : [u.cls, u.date].filter(Boolean).join(' · ') })),
+                h('span', { class: 'r mut', text: u.mb ? fmtMB(u.mb) : '' })); })),
+        h('div', { class: 'foot' },
+          h('button', { class: 'btn rv', text: sc ? 'Rechercher à nouveau' : 'Rechercher les pilotes', onclick: scanDrv }),
+          items.length ? h('button', { class: 'btn ap', text: `Installer (${[...D.sel].filter(id => items.some(u => u.id === id)).length})`, disabled: !D.sel.size, onclick: installDrv }) : null),
+        sc ? h('p', { class: 'note2', text: `Dernière recherche : ${sc.at}. Un point de restauration est créé avant chaque installation.` }) : null)));
+}
+async function scanDrv() {
+  const r = await runJob(() => api('/api/drivers', { action: 'scan' }), 'Recherche des pilotes (Windows Update)');
+  if (r) { D.sel = null; await loadDrv(); const n = ((D.d.scan && D.d.scan.items) || []).length; log('PILOTES', `RECHERCHE │ ${n} mise(s) à jour disponible(s)`, 'ok'); }
+}
+async function installDrv() {
+  const items = (D.d.scan && D.d.scan.items) || [], ids = [...D.sel].filter(id => items.some(u => u.id === id));
+  if (!await ask('Installer les pilotes ?', `${ids.length} pilote(s) vont être téléchargés et installés depuis Windows Update. Un point de restauration est créé avant. Un redémarrage peut être nécessaire.`)) return;
+  const r = await runJob(() => api('/api/drivers', { action: 'install', ids }), `Installation de ${ids.length} pilote(s)`);
+  if (r) { if ((r.tail || []).some(l => /REDÉMARRAGE/i.test(l))) log('PILOTES', 'REDÉMARRE LE PC pour terminer l\'installation', 'out'); D.sel = null; loadDrv(); }
+}
+async function gpuTool() { const r = await quick('Outil de la carte graphique', () => api('/api/drivers', { action: 'gpu' })); }
+M.hooks.drv = () => { if (!D.d) loadDrv(); };
 }
 

@@ -13,7 +13,7 @@ const DEMO = process.argv.includes('--demo');
 const HIDDEN = process.argv.includes('--hidden');
 const TASK = 'M2L Opti';
 let server = null, win = null, tray = null, quitting = false, PORT = 0, TOKEN = '', ready = false;
-let ramTimer = null, statsTimer = null, updTimer = null;
+let ramTimer = null, statsTimer = null, updTimer = null, drvTimer = null;
 let UPD = {}; try { UPD = require('./update-config.json'); } catch { }
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -22,7 +22,7 @@ app.on('second-instance', () => showWin());
 /* ---------- réglages persistants ---------- */
 const SETTINGS = () => path.join(app.getPath('userData'), 'app_settings.json');
 function loadSettings() { try { return JSON.parse(fs.readFileSync(SETTINGS(), 'utf8')); } catch { return { autoRam: false, hintShown: false }; } }
-let settings = { autoRam: false, hintShown: false };
+let settings = { autoRam: false, hintShown: false, drvCheck: false, drvInstall: false, drvLast: 0 };
 function saveSettings() { try { fs.mkdirSync(path.dirname(SETTINGS()), { recursive: true }); fs.writeFileSync(SETTINGS(), JSON.stringify(settings, null, 2)); } catch { } }
 
 /* ---------- outils ---------- */
@@ -90,6 +90,43 @@ function setAutoRam(on) {
   clearInterval(ramTimer); ramTimer = on ? setInterval(autoRamTick, 10 * 60 * 1000) : null;
   if (on) autoRamTick();
   buildTrayMenu();
+}
+
+/* ---------- pilotes automatiques (Windows Update, hors carte graphique) ---------- */
+async function waitJob(id, maxMin = 45) {
+  const end = Date.now() + maxMin * 60000;
+  while (Date.now() < end) { await new Promise(r => setTimeout(r, 3000)); const s = await call('GET', '/api/job?id=' + id); if (!s.found) throw new Error('tâche perdue'); if (s.done) return s; }
+  throw new Error('délai dépassé');
+}
+let drvRunning = false;
+async function driverTick(force) {
+  if (!ready || !settings.drvCheck || drvRunning) return;
+  if (!force && Date.now() - (settings.drvLast || 0) < 20 * 3600 * 1000) return;
+  drvRunning = true;
+  try {
+    const sj = await call('POST', '/api/drivers', { action: 'scan' }); await waitJob(sj.job);
+    settings.drvLast = Date.now(); saveSettings();
+    const d = await call('GET', '/api/drivers');
+    const list = ((d.scan && d.scan.items) || []).filter(u => !/display/i.test(u.cls || ''));
+    if (!list.length) return;
+    if (settings.drvInstall) {
+      setTrayTip(`Installation de ${list.length} pilote(s)…`);
+      const ij = await call('POST', '/api/drivers', { action: 'install', ids: list.map(u => u.id) });
+      const r = await waitJob(ij.job);
+      const reboot = (r.tail || []).some(l => /REDÉMARRAGE/i.test(l));
+      notify('M2L Opti — pilotes', `${list.length} pilote(s) mis à jour automatiquement.` + (reboot ? ' Redémarre le PC pour terminer.' : ''));
+      setTrayTip(`Pilotes mis à jour (${list.length})`);
+    } else {
+      notify('M2L Opti — pilotes', `${list.length} mise(s) à jour de pilotes disponible(s). Ouvre M2L > onglet Pilotes.`);
+    }
+  } catch { /* nouvel essai au prochain passage */ } finally { drvRunning = false; }
+}
+function applyDriverSettings(p) {
+  if (typeof p.drvCheck === 'boolean') settings.drvCheck = p.drvCheck;
+  if (typeof p.drvInstall === 'boolean') settings.drvInstall = p.drvInstall;
+  if (settings.drvInstall) settings.drvCheck = true;
+  saveSettings(); buildTrayMenu();
+  if (settings.drvCheck) setTimeout(() => driverTick(false), 5000);
 }
 
 /* ---------- mises à jour automatiques (GitHub Releases) ---------- */
@@ -191,6 +228,7 @@ function buildTrayMenu() {
         try { const r = await call('POST', '/api/booster', { action: 'purge' }); notify('M2L Opti', (r.log || ['Mémoire libérée'])[0]); }
         catch (e) { notify('M2L Opti', 'Échec : ' + e.message); } } },
     { type: 'separator' },
+    { label: 'Mettre à jour les pilotes automatiquement', type: 'checkbox', checked: !!(settings.drvCheck && settings.drvInstall), click: i => applyDriverSettings({ drvCheck: i.checked, drvInstall: i.checked }) },
     { label: 'Nettoyer la RAM automatiquement', type: 'checkbox', checked: !!settings.autoRam, click: i => setAutoRam(i.checked) },
     { label: 'Lancer au démarrage de Windows', type: 'checkbox', checked: startupEnabled(), click: i => setStartup(i.checked) },
     { label: 'Rechercher une mise à jour', click: () => checkUpdates(true) },
@@ -265,14 +303,18 @@ async function start() {
   refreshTip(); statsTimer = setInterval(refreshTip, 15000);
   if (settings.autoRam) setAutoRam(true);
   setTimeout(() => checkUpdates(false), 20000);
+  setTimeout(() => driverTick(false), 3 * 60 * 1000);
+  drvTimer = setInterval(() => driverTick(false), 60 * 60 * 1000);
   updTimer = setInterval(() => checkUpdates(false), 6 * 3600 * 1000);
 }
 
 ipcMain.on('m2l:quit', () => { quitting = true; app.quit(); });
+ipcMain.on('m2l:settings:get', (e) => { e.returnValue = { drvCheck: !!settings.drvCheck, drvInstall: !!settings.drvInstall }; });
+ipcMain.on('m2l:settings:set', (_e, p) => applyDriverSettings(p || {}));
 ipcMain.on('m2l:version', (e) => { e.returnValue = app.getVersion(); });
 ipcMain.on('m2l:update', () => checkUpdates(true));
 ipcMain.on('m2l:hide', () => { if (win) win.hide(); });
 app.whenReady().then(start);
 app.on('window-all-closed', (e) => { /* reste actif dans la zone de notification */ });
-app.on('before-quit', () => { quitting = true; clearInterval(ramTimer); clearInterval(statsTimer); clearInterval(updTimer); stopServer(); });
+app.on('before-quit', () => { quitting = true; clearInterval(ramTimer); clearInterval(statsTimer); clearInterval(updTimer); clearInterval(drvTimer); stopServer(); });
 process.on('exit', stopServer);

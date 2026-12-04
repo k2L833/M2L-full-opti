@@ -34,6 +34,9 @@ header .tag.warn{color:var(--err);border-color:var(--err)}
 .tabs button:hover{color:var(--ink)}
 .tabs button[aria-selected=true]{color:var(--pink);border-color:var(--pink);box-shadow:0 0 10px #ff4f9a44;background:#ff4f9a12}
 .view{grid-column:2;grid-row:2}
+header .brand,header .tag,header .hb{white-space:nowrap;flex:none}
+#applyAll{display:none}
+@media(max-width:1500px){#ver{display:none}}
 body.is-app header{-webkit-app-region:drag;margin-right:142px;user-select:none}
 body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
 .hb{background:transparent;border:1px solid var(--line);color:var(--mut);border-radius:6px;padding:4px 10px;font:12px var(--mono)}
@@ -82,6 +85,7 @@ body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
    <button role="tab" data-view="clean" aria-selected="false">Nettoyage</button>
    <button role="tab" data-view="apps" aria-selected="false">Applis</button>
    <button role="tab" data-view="hw" aria-selected="false">Matériel</button>
+   <button role="tab" data-view="drv" aria-selected="false">Pilotes</button>
    <button role="tab" data-view="diag" aria-selected="false">Diagnostic</button>
    <button role="tab" data-view="perso" aria-selected="false">Perso</button>
   </nav>
@@ -235,6 +239,7 @@ body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
  <section class="box pane view" id="v-clean" hidden></section>
  <section class="box pane view" id="v-apps" hidden></section>
  <section class="box pane view" id="v-hw" hidden></section>
+ <section class="box pane view" id="v-drv" hidden></section>
 
 <style>
 .bottom{grid-column:2;grid-row:3;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;min-height:0}
