@@ -1236,6 +1236,76 @@ function Invoke-GpuTool {
   return @{ ok = $false; lines = @('Outil non installé.') }
 }
 
+# ===========================================================================
+# MISES À JOUR DES LOGICIELS (winget)
+# ===========================================================================
+$UpgFile = Join-Path $Data 'upgrades.json'
+$script:DemoUpgDone = @()
+
+function Get-Upgrades {
+  if ($Demo) {
+    if (-not $script:DemoUpgScanned) { return $null }
+    return [ordered]@{ at = (Get-Date).ToString('dd/MM HH:mm'); items = @(@(
+      [ordered]@{ name = 'WindowsAppRuntime.1.5'; id = 'Microsoft.WindowsAppRuntime.1.5'; ver = '1.5.8'; new = '1.5.9'; trunc = $false }
+      [ordered]@{ name = 'Discord'; id = 'Discord.Discord'; ver = '1.0.9172'; new = '1.0.9175'; trunc = $false }
+      [ordered]@{ name = 'Steam'; id = 'Valve.Steam'; ver = '2.10.91.91'; new = '3.0.0.0'; trunc = $false }
+      [ordered]@{ name = '7-Zip 24.08 (x64)'; id = '7zip.7zip'; ver = '24.08'; new = '25.01'; trunc = $false }) | Where-Object { $script:DemoUpgDone -notcontains $_.id }) }
+  }
+  if (-not (Test-Path $UpgFile)) { return $null }
+  try { return (Get-Content $UpgFile -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+}
+
+function Start-UpgradeScan {
+  if ($Demo) { $script:DemoUpgScanned = $true; return Start-M2LJob 'Recherche des mises à jour (winget)' 'demo' $null }
+  $out = $UpgFile -replace "'", "''"
+  $code = @'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+"Recherche des mises à jour de tes logiciels…"
+$raw = & winget upgrade --accept-source-agreements 2>&1 | ForEach-Object { "$_" }
+$lines = @($raw | ForEach-Object { ($_ -split "`r")[-1] })
+$di = -1
+for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^-{10,}\s*$') { $di = $i; break } }
+$items = @()
+if ($di -gt 0) {
+  $hdr = $lines[$di - 1]
+  $starts = @(0); for ($k = 1; $k -lt $hdr.Length; $k++) { if ($hdr[$k] -ne ' ' -and $hdr[$k - 1] -eq ' ') { $starts += $k } }
+  if ($starts.Count -ge 4) {
+    for ($i = $di + 1; $i -lt $lines.Count; $i++) {
+      $l = $lines[$i]; if (-not $l.Trim()) { break }
+      $cell = { param($a) $s = $starts[$a]; $e = if ($a + 1 -lt $starts.Count) { $starts[$a + 1] } else { $l.Length }; if ($s -ge $l.Length) { '' } else { $l.Substring($s, [Math]::Min($e, $l.Length) - $s).Trim() } }
+      $name = & $cell 0; $id = & $cell 1; $ver = & $cell 2; $new = & $cell 3
+      if (-not $id -or $id -match '\s' -or -not $new) { continue }
+      $items += [ordered]@{ name = $name; id = $id; ver = $ver; new = $new; trunc = ($id.EndsWith([string][char]0x2026)) }
+      "Trouvé : $name ($ver -> $new)"
+    }
+  }
+}
+'@ + "`r`nConvertTo-Json -InputObject ([ordered]@{ at = (Get-Date).ToString('dd/MM HH:mm'); items = @(`$items) }) -Depth 4 | Set-Content -Path '$out' -Encoding UTF8`r`n`"`$(`$items.Count) mise(s) à jour disponible(s).`""
+  return Start-M2LJob 'Recherche des mises à jour (winget)' $null $code
+}
+
+function Start-UpgradeInstall([string]$id) {
+  $flags = '--silent --accept-source-agreements --accept-package-agreements'
+  if ($id -eq '*') {
+    if ($Demo) { $script:DemoUpgDone = @('Microsoft.WindowsAppRuntime.1.5', 'Discord.Discord', 'Valve.Steam', '7zip.7zip'); return Start-M2LJob 'Mise à jour de tous les logiciels' 'demo' $null }
+    return Start-M2LJob 'Mise à jour de tous les logiciels' "winget upgrade --all $flags" $null
+  }
+  $scan = Get-Upgrades
+  $it = @($scan.items) | Where-Object { $_.id -eq $id -and -not $_.trunc } | Select-Object -First 1
+  if (-not $it) { return $null }
+  if ($Demo) { $script:DemoUpgDone += $id; return Start-M2LJob "Mise à jour de $($it.name)" 'demo' $null }
+  return Start-M2LJob "Mise à jour de $($it.name)" "winget upgrade --id `"$id`" --exact $flags" $null
+}
+
+function Remove-UpgradeItem([string]$id) {
+  if ($Demo -or -not (Test-Path $UpgFile)) { return }
+  try {
+    $s = Get-Content $UpgFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $left = @($s.items | Where-Object { $id -ne '*' -and $_.id -ne $id })
+    ConvertTo-Json -InputObject ([ordered]@{ at = $s.at; items = $left }) -Depth 4 | Set-Content -Path $UpgFile -Encoding UTF8
+  } catch {}
+}
+
 function Get-ModulesPayload {
   $out = New-Object System.Collections.Generic.List[object]
   foreach ($m in $Modules) {
@@ -1427,6 +1497,21 @@ while ($running -and $listener.IsListening) {
           'gpu'     { $res = Invoke-GpuTool; Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) }) }
           default   { Send-Json $ctx 400 @{ error = 'action inconnue' } }
         }
+      }
+      'GET /api/upgrades' { Send-Json $ctx 200 ([ordered]@{ winget = ($Demo -or [bool](Get-Command winget -ErrorAction SilentlyContinue)); scan = (Get-Upgrades) }) }
+      'POST /api/upgrades' {
+        $b = Read-Body $req
+        if (-not $Demo -and -not $IsAdmin) { Send-Json $ctx 403 @{ error = 'Lance M2L Opti en administrateur.' }; break }
+        $jid = switch ([string]$b.action) {
+          'scan' { Start-UpgradeScan }
+          'one'  { Start-UpgradeInstall ([string]$b.id) }
+          'all'  { Start-UpgradeInstall '*' }
+          'done' { Remove-UpgradeItem ([string]$b.id); 'ok' }
+          default { $null }
+        }
+        if ($jid -eq 'ok') { Send-Json $ctx 200 @{ ok = $true } }
+        elseif ($jid) { Write-BufLog "upgrades $($b.action) $($b.id)"; Send-Json $ctx 200 ([ordered]@{ job = $jid }) }
+        else { Send-Json $ctx 409 @{ error = 'Une tâche est déjà en cours, ou logiciel introuvable.' } }
       }
       'GET /api/job' { Send-Json $ctx 200 (Get-M2LJob ([string]$req.QueryString['id'])) }
       'POST /api/windhawk' {

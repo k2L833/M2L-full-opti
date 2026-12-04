@@ -211,22 +211,24 @@ M.hooks.clean = () => { if (!C.cats && !C.scanning) loadClean(); };
 /* =====================================================================
    APPLIS + DEBLOAT
    ===================================================================== */
-const A = { apps: null, winget: true, pick: new Set(), bloat: null, bsel: null };
+const A = { apps: null, winget: true, pick: new Set(), bloat: null, bsel: null, upg: null, upBusy: null, autoScanned: false };
 async function loadApps() {
   const v = $('v-apps');
   if (!A.apps) v.replaceChildren(loading('Recherche des applis installées (winget)…'));
   try {
-    const [a, b] = await Promise.all([api('/api/apps'), api('/api/debloat')]);
-    A.apps = a.apps; A.winget = a.winget; A.bloat = b.items;
+    const [a, b, u] = await Promise.all([api('/api/apps'), api('/api/debloat'), api('/api/upgrades')]);
+    A.apps = a.apps; A.winget = a.winget; A.bloat = b.items; A.upg = u.scan;
     A.bsel = new Set(A.bloat.filter(x => x.def).map(x => x.idx));
   } catch (e) { v.replaceChildren(loading('Erreur : ' + e.message)); return; }
   drawApps();
+  if (!A.upg && !A.autoScanned && A.winget && !M.isBusy()) { A.autoScanned = true; scanUpg(); }
 }
 function drawApps() {
   const v = $('v-apps');
   const cats = [...new Set(A.apps.map(a => a.cat))];
   put(v,
     h('div', { class: 'hd' }, h('h1', { text: 'APPLIS' }), h('button', { class: 'btn rv', text: 'Actualiser', onclick: loadApps })),
+    upgCard(),
     h('div', { class: 'grid2' },
       h('div', { class: 'card' }, h('h3', { text: 'Installer en un clic' }),
         !A.winget ? h('div', { class: 'warnbox', text: 'winget est introuvable : installe « Programme d\'installation d\'application » depuis le Microsoft Store.' }) : null,
@@ -244,6 +246,46 @@ function drawApps() {
           h('span')))) : h('div', { class: 'empty', text: 'Rien à retirer : ton Windows est déjà propre.' }),
         h('div', { class: 'foot' }, h('span', { text: 'Réinstallables depuis le Microsoft Store.' }),
           h('button', { class: 'btn stop', text: `Retirer (${A.bsel.size})`, disabled: !A.bsel.size, onclick: doDebloat })))));
+}
+function upgCard() {
+  const items = (A.upg && A.upg.items) || [], hue = n => [190, 160, 280, 330, 210, 40, 120, 250][[...n].reduce((x, c) => x + c.charCodeAt(0), 0) % 8];
+  return h('div', { class: 'card upg' },
+    h('div', { class: 'upgh' },
+      h('div', {}, h('b', { class: 'upt', text: 'Mises à jour' }), h('p', { text: 'Tes logiciels à jour en un clic : versions officielles des éditeurs, installées en silence.' })),
+      h('div', { class: 'upa' },
+        items.length > 1 ? h('button', { class: 'btn ap', text: `Tout mettre à jour (${items.length})`, disabled: !!A.upBusy, onclick: () => upgOne('*') }) : null,
+        h('button', { class: 'btn rv', text: A.upBusy === 'scan' ? 'Recherche…' : 'Rechercher', disabled: !!A.upBusy || !A.winget, onclick: scanUpg }))),
+    !A.winget ? h('div', { class: 'warnbox', text: 'winget est introuvable : installe « Programme d\'installation d\'application » depuis le Microsoft Store.' })
+    : A.upBusy === 'scan' && !A.upg ? h('div', { class: 'empty', text: 'Recherche des mises à jour…' })
+    : !A.upg ? h('div', { class: 'empty', text: 'Clique sur Rechercher pour voir les logiciels à mettre à jour.' })
+    : !items.length ? h('div', { class: 'empty', text: `Tous tes logiciels sont à jour (vérifié le ${A.upg.at}).` })
+    : h('div', { class: 'upl' }, h('small', { class: 'upc', text: `${items.length} mise${items.length > 1 ? 's' : ''} à jour disponible${items.length > 1 ? 's' : ''}` }),
+        items.map(u => h('div', { class: 'uprow' },
+          h('span', { class: 'av', style: `--h:${hue(u.name)}`, text: (u.name || '?')[0].toUpperCase() }),
+          h('span', { class: 't' }, h('b', { text: u.name }), h('small', {}, u.ver || '?', h('i', { text: ' → ' }), h('em', { text: u.new }))),
+          u.trunc ? h('span', { class: 'r mut', text: 'via « Tout mettre à jour »' })
+            : h('button', { class: 'btn up', text: A.upBusy === u.id ? 'Mise à jour…' : 'Mettre à jour', disabled: !!A.upBusy, onclick: () => upgOne(u.id) })))));
+}
+async function scanUpg() {
+  A.upBusy = 'scan'; drawApps();
+  const r = await runJob(() => api('/api/upgrades', { action: 'scan' }), 'Recherche des mises à jour (winget)');
+  A.upBusy = null;
+  try { A.upg = (await api('/api/upgrades')).scan; } catch { }
+  drawApps();
+  if (r) log('MAJ', `RECHERCHE │ ${((A.upg && A.upg.items) || []).length} mise(s) à jour disponible(s)`, 'ok');
+}
+async function upgOne(id) {
+  const items = (A.upg && A.upg.items) || [], it = items.find(u => u.id === id);
+  const label = id === '*' ? `Mise à jour de ${items.length} logiciel(s)` : `Mise à jour de ${it ? it.name : id}`;
+  A.upBusy = id; drawApps();
+  const r = await runJob(() => api('/api/upgrades', id === '*' ? { action: 'all' } : { action: 'one', id }), label);
+  A.upBusy = null;
+  if (r && r.ok) {
+    try { await api('/api/upgrades', { action: 'done', id }); } catch { }
+    if (A.upg) A.upg.items = id === '*' ? [] : items.filter(u => u.id !== id);
+    log('MAJ', `${id === '*' ? 'TOUT' : (it ? it.name : id)} │ À JOUR`, 'ok');
+  }
+  drawApps();
 }
 async function installApps() {
   const ids = [...A.pick];

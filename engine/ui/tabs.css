@@ -139,3 +139,22 @@
 /* Pilotes */
 .note2{margin:10px 0 0;font-size:12.5px;color:var(--mut)}
 .tg.tgw{background:#ffb02022;color:#ffb020}
+
+/* Mises à jour des logiciels */
+.upg{display:grid;gap:12px}
+.upgh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.upgh .upt{font:800 22px var(--mono);color:#fff;letter-spacing:.5px}
+.upgh p{margin:4px 0 0;color:var(--mut);font-size:13px}
+.upa{display:flex;gap:8px;flex-wrap:wrap}
+.upl{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;padding:12px;background:#0a1448}
+.upc{font:12px var(--mono);color:var(--mut)}
+.uprow{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px;border-radius:10px;background:#101d5c;border:1px solid var(--line)}
+.uprow .av{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font:800 16px var(--mono);color:#fff;background:linear-gradient(135deg,hsl(var(--h) 70% 45%),hsl(var(--h) 60% 28%))}
+.uprow .t{display:flex;flex-direction:column;min-width:0}
+.uprow .t b{font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uprow .t small{font:12px var(--mono);color:var(--mut)}
+.uprow .t small i{font-style:normal;color:#6a78b8}
+.uprow .t small em{font-style:normal;color:var(--on)}
+.btn.up{background:linear-gradient(135deg,#ff4f9a,#ff2d6f);border-color:transparent;color:#fff;box-shadow:0 0 14px #ff2d6f55;padding:10px 18px}
+.btn.up:disabled{opacity:.55}
+.pane>*{flex-shrink:0}
