@@ -1,8 +1,11 @@
 # Robot de publication de M2L Opti — made by vxng
-# Quand le numéro dans version.txt change sur main, GitHub fabrique
-# « M2L Opti Setup X.Y.Z.exe » et le publie en release vX.Y.Z.
-# Les PC qui ont M2L Opti se mettent alors à jour tout seuls.
-# On peut aussi le lancer à la main : onglet Actions > Publier une version > Run workflow.
+# Quand le numéro dans version.txt change sur main :
+#   1. fabrique « M2L Opti Setup X.Y.Z.exe »
+#   2. le teste sur un vrai Windows (moteur, installation, lancement, mise à jour, désinstallation)
+#   3. le publie en release vX.Y.Z SEULEMENT si tous les tests passent
+#   4. l'annonce sur Discord (si le secret DISCORD_WEBHOOK existe)
+# Les PC qui ont M2L Opti se mettent ensuite à jour tout seuls.
+# À la main : onglet Actions > Publier une version > Run workflow.
 name: Publier une version
 
 on:
@@ -19,11 +22,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      skip: ${{ steps.v.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Lire le numéro de version
         id: v
         env:
@@ -33,29 +38,66 @@ jobs:
           if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "version.txt invalide : '$V'"; exit 1; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
           if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "La release v$V existe déjà : rien à faire."
-            echo "skip=1" >> "$GITHUB_OUTPUT"
-          fi
+            echo "La release v$V existe déjà : rien à faire."; echo "skip=1" >> "$GITHUB_OUTPUT"
+          else echo "skip=0" >> "$GITHUB_OUTPUT"; fi
 
+  fabriquer:
+    needs: version
+    if: needs.version.outputs.skip != '1'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: steps.v.outputs.skip != '1'
         with:
           node-version: 22
-
       - name: Installer NSIS
-        if: steps.v.outputs.skip != '1'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
-
       - name: Construire l'installateur
-        if: steps.v.outputs.skip != '1'
-        run: bash build/build.sh "${{ steps.v.outputs.version }}"
+        run: bash build/build.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installateur
+          path: dist/*.exe
+          retention-days: 7
 
+  tester:
+    needs: [version, fabriquer]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installateur
+          path: dist
+      - name: Tester le moteur
+        shell: powershell
+        run: .\build\test-engine.ps1
+      - name: Tester l'installateur
+        shell: powershell
+        run: |
+          $setup = Get-ChildItem dist -Filter *.exe | Select-Object -First 1
+          .\build\test-installer.ps1 -Setup $setup.FullName -Version '${{ needs.version.outputs.version }}'
+
+  publier:
+    needs: [version, tester]
+    runs-on: ubuntu-24.04
+    env:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installateur
+          path: dist
       - name: Publier la release
-        if: steps.v.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          V="${{ steps.v.outputs.version }}"
+          V="${{ needs.version.outputs.version }}"
           NOTES="build/notes/$V.md"
           if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--notes "Nouvelle version de M2L Opti — made by vxng"); fi
           gh release create "v$V" "dist/M2L Opti Setup $V.exe" --target "$GITHUB_SHA" --title "M2L Opti $V" "${ARGS[@]}"
+      - name: Annoncer sur Discord
+        if: env.DISCORD_WEBHOOK != ''
+        run: python3 build/discord.py "${{ needs.version.outputs.version }}" "$GITHUB_REPOSITORY"

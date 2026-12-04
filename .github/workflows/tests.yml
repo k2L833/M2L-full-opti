@@ -1,0 +1,19 @@
+# Robot testeur de M2L Opti — made by vxng
+# À chaque modification du code, teste le moteur sur un vrai Windows.
+name: Tester sur Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ['engine/**', 'build/test-engine.ps1', '.github/workflows/tests.yml']
+  workflow_dispatch:
+
+jobs:
+  moteur:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tester le moteur
+        shell: powershell
+        run: .\build\test-engine.ps1
