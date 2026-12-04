@@ -1022,7 +1022,9 @@ function Get-Health {
     $mt = [int]$mods[0].SMBIOSMemoryType; $conf = [int]$mods[0].ConfiguredClockSpeed; $rated = [int]$mods[0].Speed
     $type = switch ($mt) { 26 { 'DDR4' } 34 { 'DDR5' } default { 'RAM' } }
     $base = ($type -eq 'DDR4' -and $conf -le 2666) -or ($type -eq 'DDR5' -and $conf -le 4800)
-    if ($base -and -not $laptop) {
+    if ($conf -le 0) {
+      $checks.Add((New-Check 'xmp' 'Mémoire' 'info' 'Vitesse de la RAM non communiquée' "$type : Windows ne donne pas la vitesse réglée (fréquent sur les PC virtuels ou certains BIOS). Vérifie l'XMP/EXPO dans le BIOS." 'Gros gain' $null))
+    } elseif ($base -and -not $laptop) {
       $more = if ($rated -gt $conf) { " Tes barrettes sont prévues pour $rated MT/s." } else { '' }
       $checks.Add((New-Check 'xmp' 'Mémoire' 'bad' 'Ta RAM tourne à sa vitesse de base (XMP/EXPO désactivé ?)' "$type réglée à $conf MT/s.$more Dans les jeux qui dépendent du processeur, activer le profil peut donner 10 à 20 % de FPS." 'Gros gain' ([ordered]@{ type = 'guide'; label = 'Voir comment'; text = "Redémarre et entre dans le BIOS (touche Suppr ou F2 au démarrage). Active le profil XMP (Intel) ou EXPO / DOCP (AMD), puis enregistre avec F10. Si le PC ne démarre plus, il revient tout seul aux réglages de base après quelques essais." })))
     } else {
