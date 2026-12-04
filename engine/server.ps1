@@ -1213,7 +1213,9 @@ try { Checkpoint-Computer -Description 'M2L Opti - pilotes' -RestorePointType MO
 `$se = `$s.CreateUpdateSearcher(); `$se.ServerSelection = 2
 `$r = `$se.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
 `$col = New-Object -ComObject Microsoft.Update.UpdateColl
-foreach (`$u in `$r.Updates) { if (`$ids -contains `$u.Identity.UpdateID) { if (-not `$u.EulaAccepted) { `$u.AcceptEula() }; [void]`$col.Add(`$u); "À installer : `$(`$u.Title)" } }
+foreach (`$u in `$r.Updates) { if (`$ids -contains `$u.Identity.UpdateID) {
+  if ("`$(`$u.DriverClass)" -match 'Display' -or `$u.Title -match ' - Display - ') { "Ignoré (carte graphique, à mettre à jour avec l'outil du fabricant) : `$(`$u.Title)"; continue }
+  if (-not `$u.EulaAccepted) { `$u.AcceptEula() }; [void]`$col.Add(`$u); "À installer : `$(`$u.Title)" } }
 if (`$col.Count -eq 0) { "Rien à installer (déjà à jour)."; exit 0 }
 "Téléchargement…"
 `$dl = `$s.CreateUpdateDownloader(); `$dl.Updates = `$col; [void]`$dl.Download()
@@ -1495,7 +1497,7 @@ while ($running -and $listener.IsListening) {
         if (-not $Demo -and -not $IsAdmin) { Send-Json $ctx 403 @{ error = 'Lance M2L Opti en administrateur.' }; break }
         switch ([string]$b.action) {
           'scan'    { $jid = Start-DriverScan; if ($jid) { Send-Json $ctx 200 ([ordered]@{ job = $jid }) } else { Send-Json $ctx 409 @{ error = 'Une tâche est déjà en cours.' } } }
-          'install' { $jid = Start-DriverInstall @($b.ids); if ($jid) { Write-BufLog "drivers install $(@($b.ids).Count)"; Send-Json $ctx 200 ([ordered]@{ job = $jid }) } else { Send-Json $ctx 409 @{ error = 'Rien à installer, ou une tâche est déjà en cours.' } } }
+          'install' { $jid = Start-DriverInstall @($b.ids); if ($jid) { $sc = Get-DriverScan; $names = @(@($sc.items) | Where-Object { @($b.ids) -contains $_.id } | ForEach-Object { $_.title }); Write-BufLog ("drivers install $(@($b.ids).Count) | " + ($names -join ' | ')); Send-Json $ctx 200 ([ordered]@{ job = $jid }) } else { Send-Json $ctx 409 @{ error = 'Rien à installer, ou une tâche est déjà en cours.' } } }
           'gpu'     { $res = Invoke-GpuTool; Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) }) }
           default   { Send-Json $ctx 400 @{ error = 'action inconnue' } }
         }

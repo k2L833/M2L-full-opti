@@ -467,9 +467,9 @@ function drawDrv() {
         !sc ? h('div', { class: 'empty', text: 'Lance une recherche pour voir les pilotes à mettre à jour.' })
           : !items.length ? h('div', { class: 'empty', text: `Tout est à jour (vérifié le ${sc.at}).` })
           : h('div', { class: 'lst' }, items.map(u => { const disp = /display/i.test(u.cls);
-              return h('label', { class: 'row' },
-                h('input', { type: 'checkbox', checked: D.sel.has(u.id), onchange: () => { D.sel.has(u.id) ? D.sel.delete(u.id) : D.sel.add(u.id); drawDrv(); } }),
-                h('span', { class: 't' }, h('b', { text: u.title }), h('small', { class: disp ? 'w' : '', text: disp ? 'Carte graphique : préfère l\'outil du fabricant (souvent plus récent)' : [u.cls, u.date].filter(Boolean).join(' · ') })),
+              return h('label', { class: 'row' + (disp ? ' dim' : '') },
+                h('input', { type: 'checkbox', checked: !disp && D.sel.has(u.id), disabled: disp, onchange: () => { D.sel.has(u.id) ? D.sel.delete(u.id) : D.sel.add(u.id); drawDrv(); } }),
+                h('span', { class: 't' }, h('b', { text: u.title }), h('small', { class: disp ? 'w' : '', text: disp ? 'Carte graphique : bloqué ici, Windows Update propose souvent une version plus ancienne. Utilise l\'outil du fabricant à gauche.' : [u.cls, u.date].filter(Boolean).join(' · ') })),
                 h('span', { class: 'r mut', text: u.mb ? fmtMB(u.mb) : '' })); })),
         h('div', { class: 'foot' },
           h('button', { class: 'btn rv', text: sc ? 'Rechercher à nouveau' : 'Rechercher les pilotes', onclick: scanDrv }),
@@ -481,7 +481,7 @@ async function scanDrv() {
   if (r) { D.sel = null; await loadDrv(); const n = ((D.d.scan && D.d.scan.items) || []).length; log('PILOTES', `RECHERCHE │ ${n} mise(s) à jour disponible(s)`, 'ok'); }
 }
 async function installDrv() {
-  const items = (D.d.scan && D.d.scan.items) || [], ids = [...D.sel].filter(id => items.some(u => u.id === id));
+  const items = (D.d.scan && D.d.scan.items) || [], ids = [...D.sel].filter(id => items.some(u => u.id === id && !/display/i.test(u.cls)));
   if (!await ask('Installer les pilotes ?', `${ids.length} pilote(s) vont être téléchargés et installés depuis Windows Update. Un point de restauration est créé avant. Un redémarrage peut être nécessaire.`)) return;
   const r = await runJob(() => api('/api/drivers', { action: 'install', ids }), `Installation de ${ids.length} pilote(s)`);
   if (r) { if ((r.tail || []).some(l => /REDÉMARRAGE/i.test(l))) log('PILOTES', 'REDÉMARRE LE PC pour terminer l\'installation', 'out'); D.sel = null; loadDrv(); }
