@@ -6,7 +6,7 @@
 <title>M2L Opti — BUFFER</title>
 <link rel="stylesheet" href="tabs.css">
 <style>
-:root{--bg:#03051a;--panel:#0d1a55;--panel2:#14247a;--neon:#ff2d6f;--pink:#ff4f9a;--ink:#e6f0ff;--mut:#a3b3ec;--on:#3dffc8;--off:#24527a;--done:#8b9dff;--err:#ff8a3d;--line:#2a3a8f;
+:root{--bg:#03051a;--panel:#0d1a55;--panel2:#14247a;--neon:#ff2d6f;--pink:#ff4f9a;--ink:#e6f0ff;--mut:#a3b3ec;--on:#3dffc8;--off:#3aa6e0;--done:#8b9dff;--err:#ff8a3d;--line:#2a3a8f;
 --mono:"Cascadia Mono",Consolas,"Courier New",monospace}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -286,7 +286,7 @@ const T=new URLSearchParams(location.search).get('t')||'';
 const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j};
 const ld=(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}};
 const sv=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-const COL={off:'#24527a',on:'#3dffc8',done:'#8b9dff',busy:'#ffb020',err:'#ff8a3d'};
+const COL={off:'#3aa6e0',on:'#3dffc8',done:'#8b9dff',busy:'#ffb020',err:'#ff8a3d'};
 const PROF={
  equilibre:{name:'Équilibré',ids:['restore','temp','dns','visual','bgapps','telemetry']},
  gaming:{name:'Gaming',ids:['restore','power','prio','gamedvr','gamesprio','mouse','netthrottle','temp','dns']},
@@ -411,7 +411,9 @@ function build(){
  nodes.forEach(n=>{n.x=n.ax*W;n.y=n.ay*H});
 }
 const sst=n=>n.hub?'on':n.sat?st(n.parent.m):st(n.m);
+let SC=1;
 function step(t){
+ SC=Math.max(1,Math.min(1.8,Math.sqrt(W*H/((nodes.length||1)*7000))));
  const px=46,py=40;
  nodes.forEach(n=>{const tx=px+n.ax*(W-2*px)+Math.cos(t/1700+n.ph)*5,ty=py+n.ay*(H-2*py)+Math.sin(t/2100+n.ph)*5;n.x+=(tx-n.x)*.08;n.y+=(ty-n.y)*.08});
 }
@@ -422,24 +424,25 @@ function draw(now){
  const t=now-t0;if(!W){requestAnimationFrame(draw);return}
  step(t);cx.clearRect(0,0,W,H);
  links.forEach(([a,b,h])=>{const s1=sst(a),s2=sst(b),busy=s1==='busy'||s2==='busy',live=['on','done'].includes(s1)&&['on','done'].includes(s2);
-  cx.strokeStyle=busy?'#ffb02088':live?'#3dffc866':'#3dffc81f';cx.lineWidth=h===1?1.1:.9;cx.setLineDash(h===1?[3,5]:[]);
+  cx.strokeStyle=busy?'#ffb02088':live?'#3dffc870':'#5ec8ff38';cx.lineWidth=h===1?1.1:.9;cx.setLineDash(h===1?[3,5]:[]);
   cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke()});
  cx.setLineDash([]);
  if(wave!=null){const age=(now-wave)/1400;if(age>1)wave=null;else{const Rr=age*Math.hypot(W,H)*.6,h0=nodes[0];cx.save();cx.globalAlpha=(1-age)*.7;cx.strokeStyle='#3dffc8';cx.lineWidth=2;cx.shadowColor='#3dffc8';cx.shadowBlur=18;cx.beginPath();cx.arc(h0.x,h0.y,Rr,0,7);cx.stroke();cx.restore()}}
+ links.forEach(([a,b,h],i)=>{if(i%4===1){const q=((t*.00018)+i*.61)%1;cx.save();cx.globalAlpha=.55;dot(a.x+(b.x-a.x)*q,a.y+(b.y-a.y)*q,1.6*SC,'#8fd8ff');cx.restore()}});
  links.forEach(([a,b,h],i)=>{const s1=sst(a),s2=sst(b);if(!(['on','done','busy'].includes(s1)&&['on','done','busy'].includes(s2)))return;if(i%3)return;
   const busy=s1==='busy'||s2==='busy',p=((t*(busy?.0011:.00035))+i*.37)%1;dot(a.x+(b.x-a.x)*p,a.y+(b.y-a.y)*p,2,busy?COL.busy:COL.on)});
  packets=packets.filter(k=>(k.p+=k.s)<1);packets.forEach(k=>{if(k.p<0)return;dot(k.a.x+(k.b.x-k.a.x)*k.p,k.a.y+(k.b.y-k.a.y)*k.p,3,k.c)});
  nodes.forEach(n=>{
-  if(n.hub){const c=stats.cpu>80?COL.err:COL.on;ring(n,c,t,n.r+10,[2,4]);ring(n,'#3dffc8',-t*.6,n.r+19,[1,8]);glow(n.x,n.y,n.r,c,1);
-   cx.fillStyle='#0b1550';cx.beginPath();cx.arc(n.x,n.y,n.r-6,0,7);cx.fill();
+  if(n.hub){const c=stats.cpu>80?COL.err:COL.on,R=n.r*Math.min(SC,1.4);ring({x:n.x,y:n.y},c,t,R+10,[2,4]);ring({x:n.x,y:n.y},'#3dffc8',-t*.6,R+19,[1,8]);glow(n.x,n.y,R,c,1);
+   cx.fillStyle='#0b1550';cx.beginPath();cx.arc(n.x,n.y,R-6,0,7);cx.fill();
    cx.fillStyle='#eafff8';cx.font='700 13px Consolas,monospace';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(Math.round(stats.cpu||0)+'%',n.x,n.y-2);
    cx.fillStyle='#9fb0e8';cx.font='8px Consolas,monospace';cx.fillText('CPU',n.x,n.y+9);return}
   const s=sst(n);let lit=s==='on'||s==='done';
   if(n.sat&&s==='busy')lit=((t/220+n.j)%n.k)<1.2;
   const c=s==='busy'&&(lit||!n.sat)?COL.busy:s==='err'?COL.err:lit?(s==='done'?COL.done:COL.on):COL.off;
-  const pulse=s==='busy'&&!n.sat?1+Math.sin(t/120)*.15:1,r=n.r*pulse;
+  const breathe=1+Math.sin(t/900+n.ph*3)*.06,pulse=s==='busy'&&!n.sat?1+Math.sin(t/120)*.15:breathe,r=n.r*SC*pulse;
   ring(n,c,t*(s==='busy'?3:1)+n.ph*400,r+7,[2,4]);
-  glow(n.x,n.y,r,c,lit||s==='busy'?1:.45);
+  glow(n.x,n.y,r,c,lit||s==='busy'?1:.72);
   const isSel=n.id===sel||(n.sat&&n.parent.id===sel);
   if(n.id===sel){cx.strokeStyle='#ffffff';cx.lineWidth=1.5;cx.beginPath();cx.arc(n.x,n.y,r+13,0,7);cx.stroke()}
   const hv=hover&&(hover===n||(hover.sat?hover.parent===n:false));
@@ -450,7 +453,7 @@ function draw(now){
 function dot(x,y,r,c){cx.save();cx.shadowColor=c;cx.shadowBlur=10;cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.restore()}
 function ring(n,c,t,r,dash){cx.save();cx.strokeStyle=c+'aa';cx.lineWidth=1.1;cx.setLineDash(dash);cx.lineDashOffset=-t/40;cx.beginPath();cx.arc(n.x,n.y,r,0,7);cx.stroke();cx.restore()}
 function glow(x,y,r,c,a){cx.save();cx.globalAlpha=a;cx.shadowColor=c;cx.shadowBlur=24;const g=cx.createRadialGradient(x-r*.25,y-r*.3,r*.1,x,y,r);g.addColorStop(0,'#ffffff');g.addColorStop(.3,c);g.addColorStop(1,c+'66');cx.fillStyle=g;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.restore()}
-function hit(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;const n=nodes.find(n=>!n.hub&&Math.hypot(n.x-x,n.y-y)<n.r+8);return n?(n.sat?n.parent:n):null}
+function hit(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;const n=nodes.find(n=>!n.hub&&Math.hypot(n.x-x,n.y-y)<n.r*SC+8);return n?(n.sat?n.parent:n):null}
 cv.addEventListener('mousemove',e=>{hover=hit(e);cv.style.cursor=hover?'pointer':'default';
  if(hover){const r=fig.getBoundingClientRect();tip.textContent=`${hover.m.name} · ${{on:'actif',off:'inactif',done:'fait',busy:'injection…',err:'erreur'}[st(hover.m)]}`;tip.style.left=Math.min(e.clientX-r.left+14,W-200)+'px';tip.style.top=(e.clientY-r.top+14)+'px';tip.style.opacity=1}else tip.style.opacity=0});
 cv.addEventListener('mouseleave',()=>{hover=null;tip.style.opacity=0});

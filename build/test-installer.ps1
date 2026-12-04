@@ -22,9 +22,14 @@ $fv = (Get-Item $exe).VersionInfo
 if ($fv.ProductName -eq 'M2L Opti') { Ok "infos du .exe : $($fv.ProductName) $($fv.FileVersion) · $($fv.CompanyName)" } else { Ko "infos du .exe : '$($fv.ProductName)'" }
 
 Title 'Lancement de l''application (mode démo)'
-$app = Start-Process -FilePath $exe -ArgumentList '--demo' -PassThru
+# Les robots GitHub n'ont ni écran ni carte graphique : on lance sans accélération graphique, avec le journal.
+$log = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) 'm2l-app.log'
+$app = Start-Process -FilePath $exe -ArgumentList '--demo', '--disable-gpu', '--disable-gpu-compositing', '--enable-logging=file', "--log-file=`"$log`"" -PassThru
 Start-Sleep 25
-if (-not $app.HasExited) { Ok 'application ouverte depuis 25 s' } else { Ko "application fermée (code $($app.ExitCode))" }
+if (-not $app.HasExited) { Ok 'application ouverte depuis 25 s' } else {
+  Ko ("application fermée (code 0x{0:X8})" -f $app.ExitCode)
+  if (Test-Path $log) { $tail = (Get-Content $log -Tail 25) -join ' ⏎ '; Write-Host $tail; Write-Host "::error::Journal de l'appli : $tail" } else { Write-Host '::error::Aucun journal écrit' }
+}
 $eng = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'server\.ps1' })
 if ($eng.Count) { Ok 'moteur lancé par l''application' } else { Ko 'moteur non lancé' }
 & taskkill /f /t /im 'M2L Opti.exe' 2>&1 | Out-Null
