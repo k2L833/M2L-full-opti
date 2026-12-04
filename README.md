@@ -20,3 +20,8 @@ L'installateur retire automatiquement l'ancienne version. Ensuite, M2L Opti se m
 ## Premier lancement
 
 Windows peut afficher « Windows a protégé votre ordinateur » : clique **Informations complémentaires** puis **Exécuter quand même**.
+
+## Pour les développeurs
+
+- `app/` : application Windows (Electron) · `engine/` : moteur PowerShell et interface · `build/` : construction de l'installateur
+- Publier une version : ajouter `build/notes/X.Y.Z.md` puis envoyer le tag `vX.Y.Z`. Le robot GitHub (`.github/workflows/release.yml`) construit et publie l'installateur.

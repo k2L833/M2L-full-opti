@@ -1,0 +1,36 @@
+# Robot de publication de M2L Opti — made by vxng
+# Dès qu'un tag vX.Y.Z est envoyé, GitHub fabrique « M2L Opti Setup X.Y.Z.exe »
+# et le publie en release. Les PC qui ont M2L Opti se mettent alors à jour tout seuls.
+name: Publier une version
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installer NSIS
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+
+      - name: Construire l'installateur
+        run: bash build/build.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          NOTES="build/notes/$V.md"
+          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--notes "Nouvelle version de M2L Opti — made by vxng"); fi
+          gh release create "$GITHUB_REF_NAME" "dist/M2L Opti Setup $V.exe" --title "M2L Opti $V" "${ARGS[@]}"

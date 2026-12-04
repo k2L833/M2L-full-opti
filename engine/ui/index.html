@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M2L Opti — BUFFER</title>
+<link rel="stylesheet" href="tabs.css">
+<style>
+:root{--bg:#03051a;--panel:#0d1a55;--panel2:#14247a;--neon:#ff2d6f;--pink:#ff4f9a;--ink:#e6f0ff;--mut:#a3b3ec;--on:#3dffc8;--off:#24527a;--done:#8b9dff;--err:#ff8a3d;--line:#2a3a8f;
+--mono:"Cascadia Mono",Consolas,"Courier New",monospace}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body::before{content:"";position:fixed;inset:-50%;z-index:-1;pointer-events:none;opacity:.8;
+ background-image:radial-gradient(1px 1px at 20px 30px,#fff,transparent),radial-gradient(1px 1px at 140px 80px,#cfe0ff,transparent),radial-gradient(1.5px 1.5px at 260px 160px,#fff,transparent),radial-gradient(1px 1px at 90px 210px,#9fb6ff,transparent),radial-gradient(1px 1px at 330px 40px,#fff,transparent),radial-gradient(1.2px 1.2px at 200px 290px,#ffd9ec,transparent);
+ background-size:360px 320px;animation:stars 140s linear infinite}
+@keyframes stars{to{transform:translate(360px,320px)}}
+body{margin:0;background:radial-gradient(1200px 600px at 60% 30%,#0b1458 0%,var(--bg) 60%);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.box{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--neon);border-radius:10px;box-shadow:0 0 0 1px #ff2d6f22 inset,0 0 18px #ff2d6f33}
+.mono{font-family:var(--mono)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.app{height:100vh;display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr) 230px;gap:12px;padding:12px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 14px}
+header .brand{font:700 15px var(--mono);letter-spacing:.5px}
+header .brand b{color:var(--pink)}
+header .sp{flex:1}
+header .tag{font:12px var(--mono);color:var(--mut);padding:3px 8px;border:1px solid var(--line);border-radius:6px}
+header .tag.warn{color:var(--err);border-color:var(--err)}
+.tabs{display:flex;gap:2px;margin-left:6px;overflow-x:auto;flex:1 1 auto;scrollbar-width:none}
+.tabs button{flex:none;background:transparent;border:1px solid transparent;color:var(--mut);border-radius:6px;padding:5px 10px;font:600 12px var(--mono)}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--pink);border-color:var(--pink);box-shadow:0 0 10px #ff4f9a44;background:#ff4f9a12}
+.view{grid-column:2;grid-row:2}
+body.is-app header{-webkit-app-region:drag;margin-right:142px;user-select:none}
+body.is-app header button,body.is-app header nav{-webkit-app-region:no-drag}
+.hb{background:transparent;border:1px solid var(--line);color:var(--mut);border-radius:6px;padding:4px 10px;font:12px var(--mono)}
+.hb:hover{color:var(--ink);border-color:var(--pink)}
+
+/* panneau gauche */
+.side{grid-row:2/4;padding:16px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.logo{display:grid;place-items:center;padding:6px 0}
+.logo svg{width:96px;height:96px;filter:drop-shadow(0 0 14px #ff2d6faa);animation:pulse 3s ease-in-out infinite}
+@keyframes pulse{50%{filter:drop-shadow(0 0 26px #ff4f9a)}}
+.kv{display:grid;gap:7px;font:12px var(--mono)}
+.kv div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.kv span{color:var(--mut);text-transform:uppercase}
+.kv b{font-weight:600;white-space:nowrap}
+.kv b.g{color:var(--on)}.kv b.p{color:var(--pink)}.kv b.o{color:var(--err)}
+.prof{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.prof button{background:#1a1f66;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:8px 4px;font:12px var(--mono)}
+.prof button:hover,.prof button.act{border-color:var(--pink);color:var(--pink);box-shadow:0 0 10px #ff4f9a44}
+.info{border:1px solid var(--pink);border-radius:9px;overflow:hidden}
+.info h3{margin:0;background:linear-gradient(90deg,#ff4f9a33,transparent);padding:8px 12px;font:700 13px var(--mono);color:var(--pink);display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.info h3 #iState{font-size:11px;white-space:nowrap}
+.info .bd{padding:10px 12px;display:grid;gap:8px;font-size:13px}
+.info .cat{font:11px var(--mono);color:var(--mut);text-transform:uppercase}
+.info .note{font-size:12px;color:var(--err)}
+.info .acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border-radius:7px;padding:9px 14px;font:600 12px var(--mono);border:1px solid}
+.btn.ap{background:#3dffc81a;border-color:var(--on);color:var(--on)}
+.btn.rv{background:transparent;border-color:var(--line);color:var(--mut)}
+.btn.rv:hover{color:var(--ink);border-color:var(--pink)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.sys{font:11px var(--mono);color:var(--mut);display:grid;gap:3px;margin-top:auto}
+.sys b{color:var(--ink);font-weight:500}
+.sign{font:11px var(--mono);color:#6a78b8;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+ <header class="box">
+  <span class="brand">M2L <b>OPTI</b> // BUFFER</span>
+  <span class="tag mono" id="ver">v1.0 bêta</span>
+  <span class="tag mono" id="mode">connexion…</span>
+  <nav class="tabs" role="tablist">
+   <button role="tab" data-view="buffer" aria-selected="true">Buffer</button>
+   <button role="tab" data-view="boost" aria-selected="false">Booster</button>
+   <button role="tab" data-view="clean" aria-selected="false">Nettoyage</button>
+   <button role="tab" data-view="apps" aria-selected="false">Applis</button>
+   <button role="tab" data-view="hw" aria-selected="false">Matériel</button>
+   <button role="tab" data-view="diag" aria-selected="false">Diagnostic</button>
+   <button role="tab" data-view="perso" aria-selected="false">Perso</button>
+  </nav>
+  <button class="hb" id="applyAll">Opti auto</button>
+  <button class="hb" id="quit">Quitter</button>
+ </header>
+
+ <aside class="box side">
+  <div class="logo" aria-hidden="true">
+   <svg viewBox="0 0 100 100"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4f9a"/><stop offset="1" stop-color="#ff2d6f"/></linearGradient></defs>
+    <circle cx="50" cy="50" r="44" fill="none" stroke="url(#lg)" stroke-width="3"/>
+    <circle cx="50" cy="50" r="36" fill="#1a0b33" stroke="#ff2d6f55" stroke-width="1" stroke-dasharray="3 4"/>
+    <path d="M28 68V32l11 0 11 16 11-16h11v36h-9V47l-7 10h-2l5-12-9 13-9-13v23z" fill="url(#lg)"/>
+    <path d="M52 40l-8 14h7l-4 12 11-17h-7l4-9z" fill="#fff" opacity=".95"/>
+   </svg>
+  </div>
+  <div class="kv">
+   <div><span>Modules actifs</span><b class="g" id="kAct">0 / 0</b></div>
+   <div><span>Profil</span><b class="p" id="kProf">Perso</b></div>
+   <div><span>Licence</span><b class="p">Bêta</b></div>
+   <div><span>Admin</span><b id="kAdm">…</b></div>
+   <div><span>CPU</span><b id="kCpu">–</b></div>
+   <div><span>RAM</span><b id="kRam">–</b></div>
+   <div><span>Allumé depuis</span><b id="kUp">–</b></div>
+  </div>
+  <div>
+   <div class="kv" style="margin-bottom:6px"><span>Profils</span></div>
+   <div class="prof">
+    <button data-prof="equilibre">Équilibré</button>
+    <button data-prof="gaming">Gaming</button>
+    <button data-prof="max">Max</button>
+   </div>
+  </div>
+  <div class="info" id="info">
+   <h3><span id="iName">INFO</span><span id="iState"></span></h3>
+   <div class="bd">
+    <div class="cat" id="iCat">Sélection</div>
+    <div id="iDesc">Clique sur un nœud du graphe pour voir ce que fait le module, puis applique-le ou annule-le.</div>
+    <div class="note" id="iNote"></div>
+    <div class="acts" id="iActs"></div>
+   </div>
+  </div>
+  <div class="sys" id="sys"></div>
+  <div class="sign">made by vxng</div>
+ </aside>
+
+<style>
+.graph{display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(900px 420px at 50% 45%,#2440b8 0%,#18298a 45%,#101d63 100%)}
+.ghead{display:flex;align-items:center;justify-content:center;gap:16px;padding:10px 14px 0;flex-wrap:wrap}
+.ghead h1{margin:0;font:800 22px var(--mono);letter-spacing:3px;color:#ffd23f;text-shadow:0 0 14px #ffb020}
+.legend{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font:11px var(--mono);color:var(--mut);padding:6px 10px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.fig{position:relative;flex:1;min-height:200px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.gfoot{display:flex;justify-content:space-between;gap:10px;padding:6px 14px 10px;font:11px var(--mono);color:var(--mut)}
+.gfoot b{color:var(--on);font-weight:500}
+.gprog{position:absolute;left:16px;right:16px;top:4px;height:3px;border-radius:2px;background:#ffffff10;z-index:1;overflow:hidden}
+.gprog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff4f9a,#3dffc8);box-shadow:0 0 10px #3dffc8;transition:width .4s}
+#autoBtn{padding:7px 14px;letter-spacing:1px}
+.tip{position:absolute;pointer-events:none;background:#0d1a55ee;border:1px solid var(--pink);border-radius:6px;padding:5px 8px;font:12px var(--mono);white-space:nowrap;opacity:0;transition:opacity .12s}
+</style>
+ <section class="box graph view" id="v-buffer">
+  <div class="ghead"><h1>BUFFER</h1><button class="btn ap" id="autoBtn">OPTI AUTO</button></div>
+  <div class="legend">
+   <span><i style="background:var(--off)"></i>Inactif</span>
+   <span><i style="background:var(--on);box-shadow:0 0 6px var(--on)"></i>Actif</span>
+   <span><i style="background:var(--done)"></i>Ponctuel fait</span>
+   <span><i style="background:#ffb020"></i>Injection</span>
+   <span><i style="background:var(--err)"></i>Erreur</span>
+  </div>
+  <div class="fig" id="fig"><div class="gprog" id="gprog" hidden><i></i></div><canvas id="cv" aria-label="Graphe des modules d'optimisation"></canvas><div class="tip" id="tip"></div></div>
+  <div class="gfoot"><span>● Module <b id="fSel">–</b></span><span id="fUpd">Données mises à jour à l'instant</span></div>
+ </section>
+
+<style>
+.pane{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.pane h1{margin:0;font:800 20px var(--mono);letter-spacing:3px;color:#ff9ec4;text-shadow:0 0 12px #ff2d6f}
+.ptop{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.score{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font:800 30px var(--mono);flex:none;
+ background:conic-gradient(var(--sc,#3dffc8) calc(var(--p,0)*1%),#1a2770 0);position:relative}
+.score::after{content:"";position:absolute;inset:8px;border-radius:50%;background:var(--panel)}
+.score span{position:relative;z-index:1;color:var(--sc,#3dffc8)}
+.verdict{flex:1;min-width:220px}
+.verdict b{display:block;font:700 17px var(--mono);margin-bottom:4px}
+.verdict p{margin:0;color:var(--mut)}
+.cnt{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.cnt div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#0b1650}
+.cnt b{display:block;font:800 22px var(--mono)}
+.cnt span{font:11px var(--mono);color:var(--mut)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;flex:1 1 0;min-height:220px}
+.cols .card{overflow:auto}
+#dTop{display:grid;gap:10px}
+.card{border:1px solid var(--line);border-radius:9px;padding:12px;background:#0b1650;min-height:0}
+.card h3{margin:0 0 10px;font:700 12px var(--mono);color:#ff9ec4;text-transform:uppercase;letter-spacing:1px}
+.ev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.ev:last-child{border-bottom:0}
+.ev .bd{font:600 10px var(--mono);padding:2px 6px;border-radius:4px;align-self:start;white-space:nowrap}
+.ev .ti{font-weight:600;overflow-wrap:anywhere}
+.ev .dt{grid-column:2;font:11px var(--mono);color:var(--mut);overflow-wrap:anywhere}
+.ev .hi{grid-column:2;font-size:12px;color:#ffcfa8}
+.b-bsod{background:#2b5cff22;color:#7f9cff}.b-shutdown{background:#ff8a3d22;color:var(--err)}.b-hw{background:#ff4d6d22;color:#ff6b86}
+.b-gpu{background:#b46bff22;color:#c99bff}.b-app{background:#8b9dff1a;color:var(--done)}
+.empty{padding:24px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:9px}
+.warnbox{border:1px solid var(--err);background:#ff8a3d10;border-radius:9px;padding:12px 14px;color:#ffcfa8;font-size:13px}
+.warnbox b{color:var(--err)}
+.mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+.mod{border:1px solid var(--line);border-radius:9px;padding:12px;background:#0b1650;display:flex;flex-direction:column;gap:6px}
+.mod b{font:700 13px var(--mono)}
+.mod p{margin:0;font-size:12.5px;color:var(--mut);flex:1}
+.mod a{align-self:flex-start;color:var(--pink);font:600 12px var(--mono);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+.mod a:hover{border-color:var(--pink)}
+.whst{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.whst .dot{width:12px;height:12px;border-radius:50%;background:var(--off);flex:none}
+.whst .dot.on{background:var(--on);box-shadow:0 0 10px var(--on)}
+.whst .tx{flex:1;min-width:200px}
+.whst .tx b{display:block;font:700 15px var(--mono)}
+.whst .tx span{color:var(--mut);font-size:12.5px}
+</style>
+ <section class="box pane view" id="v-diag" hidden>
+  <div class="ptop">
+   <h1>DIAGNOSTIC</h1><span class="sp" style="flex:1"></span>
+   <span class="mono" style="color:var(--mut);font-size:12px" id="dWhen">Jamais analysé</span>
+   <button class="btn ap" id="dScan">Analyser</button>
+  </div>
+  <div class="ptop">
+   <div class="score" id="dScore" style="--p:0"><span>–</span></div>
+   <div class="verdict"><b id="dVerdict">Lance une analyse</b><p id="dSub">M2L Opti lit les journaux Windows des 30 derniers jours : écrans bleus, arrêts brutaux, erreurs matérielles, pilote graphique et applis qui plantent.</p></div>
+  </div>
+  <div class="cnt" id="dCnt"></div>
+  <div class="cols">
+   <div class="card"><h3>Applis qui plantent le plus</h3><div id="dTop"><div class="empty">—</div></div></div>
+   <div class="card"><h3>Chronologie</h3><div id="dList"><div class="empty">Aucune analyse pour l'instant.</div></div></div>
+  </div>
+ </section>
+
+ <section class="box pane view" id="v-perso" hidden>
+  <div class="ptop"><h1>PERSONNALISATION</h1></div>
+  <div class="card whst">
+   <span class="dot" id="wDot"></span>
+   <div class="tx"><b id="wTitle">Windhawk</b><span id="wSub">Vérification…</span></div>
+   <button class="btn ap" id="wInstall" hidden>Installer Windhawk</button>
+   <button class="btn ap" id="wOpen" hidden>Ouvrir Windhawk</button>
+  </div>
+  <div class="warnbox"><b>À savoir avant d'installer :</b> Windhawk personnalise l'apparence de Windows (barre des tâches, menu Démarrer, Explorateur) en s'injectant dans les programmes. Il n'améliore pas les FPS. Certains anti-cheats (Valorant, Fortnite…) peuvent mal réagir : désactive les mods ou ferme Windhawk avant de jouer à ces jeux.</div>
+  <div class="card"><h3>Mods conseillés</h3><div class="mods" id="wMods"></div>
+   <p style="margin:10px 0 0;font-size:12px;color:var(--mut)">Chaque bouton ouvre la page du mod : clique « Install » dessus avec Windhawk installé.</p></div>
+ </section>
+
+ <section class="box pane view" id="v-boost" hidden></section>
+ <section class="box pane view" id="v-clean" hidden></section>
+ <section class="box pane view" id="v-apps" hidden></section>
+ <section class="box pane view" id="v-hw" hidden></section>
+
+<style>
+.bottom{grid-column:2;grid-row:3;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;min-height:0}
+.bottom .box{padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+.bottom h2{margin:0 0 10px;font:700 13px var(--mono);color:#ff9ec4;text-align:center;letter-spacing:1px}
+.bars{display:grid;gap:9px;overflow:auto}
+.bar{display:grid;grid-template-columns:110px minmax(0,1fr) 38px;gap:10px;align-items:center;font:12px var(--mono)}
+.bar .t{height:10px;border-radius:5px;background:#1a2770;border:1px solid var(--line);overflow:hidden}
+.bar .t i{display:block;height:100%;width:0;background:linear-gradient(90deg,#1d4ed8,#60a5fa);box-shadow:0 0 10px #3b82f6;transition:width .6s ease}
+.bar .v{text-align:right;color:#93c5fd}
+.con{flex:1;overflow:auto;font:12px var(--mono);background:#060c36;border:1px solid var(--line);border-radius:7px;padding:8px}
+.ln{display:grid;grid-template-columns:auto auto minmax(0,1fr) 60px;gap:8px;align-items:center;padding:2px 0}
+.ln .ts{color:#7080c0}
+.ln .tg{padding:0 6px;border-radius:4px;font-size:11px;background:#3dffc81a;color:var(--on);min-width:84px;text-align:center}
+.ln.busy .tg{background:#ff4f9a22;color:var(--pink)}
+.ln.err .tg{background:#ff8a3d22;color:var(--err)}
+.ln.out .tg{background:#8b9dff1a;color:var(--done)}
+.ln .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ln .pb{height:6px;background:#1a2770;border-radius:3px;overflow:hidden}
+.ln .pb i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#60a5fa)}
+.ln.busy .pb i{background:var(--pink);width:40%;animation:ld 1s linear infinite}
+.ln.err .pb i{background:var(--err)}
+@keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.ban{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#2a0d14;border:1px solid var(--err);color:var(--err);padding:8px 16px;border-radius:8px;font:12px var(--mono);display:none;z-index:5}
+.modal{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:9}
+.modal .box{padding:20px;max-width:420px;display:grid;gap:12px}
+.modal h3{margin:0;font:700 15px var(--mono);color:var(--pink)}
+.modal .acts{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:900px){body{overflow:auto}.app{height:auto;grid-template-columns:1fr;grid-template-rows:auto}.side,.view,.bottom{grid-row:auto;grid-column:auto}header{flex-wrap:wrap;height:auto;padding:8px}.cols{grid-template-columns:1fr}.pane{max-height:none}.fig{min-height:420px}.bottom{grid-template-columns:1fr}.bottom .box{height:260px}}
+</style>
+ <div class="bottom">
+  <section class="box"><h2>Impact des modules</h2><div class="bars" id="bars"></div></section>
+  <section class="box"><h2>&gt;_ BUFFER://console</h2><div class="con" id="con" role="log" aria-live="polite"></div></section>
+ </div>
+</div>
+<div class="ban" id="ban">Serveur arrêté — relance M2L_Buffer.bat</div>
+<div class="modal" id="modal"><div class="box"><h3 id="mT">Confirmer</h3><div id="mB"></div><div class="acts"><button class="btn rv" id="mNo">Annuler</button><button class="btn ap" id="mYes">Lancer</button></div></div></div>
+
+<script>
+{
+if(window.m2lApp)document.body.classList.add('is-app');
+const $=id=>document.getElementById(id);
+const T=new URLSearchParams(location.search).get('t')||'';
+const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j};
+const ld=(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}};
+const sv=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const COL={off:'#24527a',on:'#3dffc8',done:'#8b9dff',busy:'#ffb020',err:'#ff8a3d'};
+const PROF={
+ equilibre:{name:'Équilibré',ids:['restore','temp','dns','visual','bgapps','telemetry']},
+ gaming:{name:'Gaming',ids:['restore','power','prio','gamedvr','gamesprio','mouse','netthrottle','temp','dns']},
+ max:{name:'Max',ids:null}
+};
+let mods=[],sel=null,busy=false,admin=false,demo=false,fails=0,stats={cpu:0};
+
+/* ---------- console ---------- */
+function log(tag,msg,cls='ok'){
+ const c=$('con'),d=document.createElement('div');d.className='ln '+cls;
+ const ts=document.createElement('span');ts.className='ts';ts.textContent='['+new Date().toLocaleTimeString('fr-FR')+']';
+ const tg=document.createElement('span');tg.className='tg';tg.textContent=tag;
+ const m=document.createElement('span');m.className='m';m.textContent=msg;m.title=msg;
+ const pb=document.createElement('span');pb.className='pb';const i=document.createElement('i');i.style.width=cls==='ok'?'100%':cls==='err'?'100%':cls==='out'?'60%':'';pb.appendChild(i);
+ d.append(ts,tg,m,pb);c.appendChild(d);while(c.children.length>300)c.firstChild.remove();c.scrollTop=c.scrollHeight;return d;
+}
+
+/* ---------- état ---------- */
+const st=m=>m.state||(m.kind==='oneshot'?(m.last?'done':'off'):(m.on?'on':'off'));
+function render(){
+ const tog=mods.filter(m=>m.kind==='toggle');
+ $('kAct').textContent=`${mods.filter(m=>['on','done'].includes(st(m))).length} / ${mods.length}`;
+ const cats=[...new Set(mods.map(m=>m.cat))];
+ $('bars').innerHTML='';
+ cats.forEach(c=>{const l=mods.filter(m=>m.cat===c),p=Math.round(l.filter(m=>['on','done'].includes(st(m))).length/l.length*100);
+  const r=document.createElement('div');r.className='bar';r.innerHTML='<span class="n"></span><span class="t"><i></i></span><span class="v"></span>';
+  r.querySelector('.n').textContent=c;r.querySelector('.v').textContent=p+'%';$('bars').appendChild(r);requestAnimationFrame(()=>r.querySelector('i').style.width=p+'%')});
+ const nP=ld('m2l.prof','');$('kProf').textContent=PROF[nP]?.name||'Perso';
+ document.querySelectorAll('[data-prof]').forEach(b=>b.classList.toggle('act',b.dataset.prof===nP));
+ renderInfo();
+}
+function renderInfo(){
+ const m=mods.find(x=>x.id===sel);const a=$('iActs');a.innerHTML='';
+ if(!m){$('fSel').textContent='–';return}
+ const s=st(m);
+ $('iName').textContent=m.name.toUpperCase();$('iCat').textContent=m.cat+(m.kind==='oneshot'?' · ponctuel':' · réversible');
+ $('iDesc').textContent=m.desc;$('iNote').textContent=m.note||'';
+ $('iState').textContent={on:'ACTIF',off:'INACTIF',done:'FAIT '+(m.last||''),busy:'…',err:'ERREUR'}[s];
+ $('iState').style.color=COL[s];
+ $('fSel').textContent=`${mods.indexOf(m)+1} / ${mods.length} · ${m.name}`;
+ const b1=document.createElement('button');b1.className='btn ap';b1.disabled=busy;
+ b1.textContent=m.kind==='oneshot'?'Lancer':(m.on?'Réappliquer':'Appliquer');b1.onclick=()=>run(m.id,'apply');a.appendChild(b1);
+ if(m.kind==='toggle'){const b2=document.createElement('button');b2.className='btn rv';b2.disabled=busy||!m.on;b2.textContent='Annuler';b2.onclick=()=>run(m.id,'revert');a.appendChild(b2)}
+}
+
+async function run(id,action){
+ if(busy)return false;const m=mods.find(x=>x.id===id);busy=true;m.state='busy';render();
+ const tag=m.cat.toUpperCase();const line=log('INJECTION',`${tag} │ ${m.name} │ ${action==='revert'?'RESTAURATION':'APPLICATION'}…`,'busy');
+ let ok=false;
+ try{const r=await api('/api/run',{id,action});(r.log||[]).forEach(l=>log('SORTIE',l,'out'));m.on=r.on;m.last=r.last;ok=r.ok;delete m.state;
+  if(!ok){m.state='err';setTimeout(()=>{delete m.state;render()},4000)}
+  log(ok?'OK':'ERREUR',`${tag} │ ${m.name} │ ${ok?(action==='revert'?'RESTAURÉ':(m.kind==='oneshot'?'EXÉCUTÉ':'DÉVERROUILLÉ')):'ÉCHEC'}`,ok?'ok':'err');
+ }catch(e){m.state='err';log('ERREUR',`${m.name} : ${e.message}`,'err');setTimeout(()=>{delete m.state;render()},4000)}
+ line.className='ln '+(ok?'ok':'err');line.querySelector('.pb i').style.width='100%';
+ busy=false;burst(id);render();$('fUpd').textContent="Données mises à jour à l'instant";return ok;
+}
+function ask(title,body){return new Promise(res=>{$('mT').textContent=title;$('mB').textContent=body;$('modal').style.display='grid';$('mYes').focus();
+ const done=v=>{$('modal').style.display='none';$('mYes').onclick=$('mNo').onclick=null;res(v)};$('mYes').onclick=()=>done(true);$('mNo').onclick=()=>done(false)})}
+async function runSet(ids,label,profKey){
+ if(busy)return;const list=(ids||mods.map(m=>m.id)).filter(id=>{const m=mods.find(x=>x.id===id);return m&&(m.kind==='oneshot'||!m.on)});
+ if(!list.length){log('INFO',`${label} : tout est déjà appliqué`,'out');if(profKey){sv('m2l.prof',profKey);render()}return}
+ if(!await ask(label,`${list.length} module(s) vont être appliqués : ${list.map(id=>mods.find(m=>m.id===id).name).join(', ')}.`))return;
+ log('PROFIL',`${label} — ${list.length} module(s)`,'out');
+ for(const id of list){sel=id;await run(id,'apply')}
+ if(profKey)sv('m2l.prof',profKey);render();
+}
+document.querySelectorAll('[data-prof]').forEach(b=>b.onclick=()=>runSet(PROF[b.dataset.prof].ids,'Profil '+PROF[b.dataset.prof].name,b.dataset.prof));
+let auto=null,wave=null;
+async function autoOpti(){
+ if(busy||auto)return;
+ const order=['restore',...mods.map(m=>m.id).filter(id=>id!=='restore')];
+ const list=order.filter(id=>{const m=mods.find(x=>x.id===id);return m&&(m.kind==='oneshot'||!m.on)});
+ if(!list.length){log('INFO','Tout est déjà optimisé','out');return}
+ if(!await ask('Optimisation automatique',`M2L va appliquer ${list.length} module(s) à la suite, en commençant par un point de restauration : ${list.map(id=>mods.find(m=>m.id===id).name).join(', ')}. Chaque module réglable pourra être annulé ensuite.`))return;
+ show('buffer');auto={i:0,n:list.length};const gp=$('gprog');gp.hidden=false;gp.firstChild.style.width='0%';
+ log('PIPELINE',`DÉMARRAGE │ ${list.length} module(s) à appliquer`,'out');
+ let ok=0;
+ for(const id of list){
+  auto.i++;sel=id;renderInfo();$('fUpd').textContent=`OPTI AUTO · ${auto.i} / ${auto.n}`;
+  gp.firstChild.style.width=((auto.i-1)/auto.n*100)+'%';wave=performance.now();
+  if(await run(id,'apply'))ok++;
+  await new Promise(r=>setTimeout(r,250));
+ }
+ gp.firstChild.style.width='100%';wave=performance.now();
+ nodes.filter(n=>n.m&&!n.sat).forEach((n,i)=>setTimeout(()=>burst(n.id),i*60));
+ const all=ok===list.length;
+ log('PIPELINE',`TERMINÉ │ ${ok} / ${list.length} modules déverrouillés${all?'':' │ voir les erreurs plus haut'}`,all?'ok':'err');
+ $('fUpd').textContent=`Optimisé · ${ok} / ${list.length} modules`;sv('m2l.prof','max');render();
+ setTimeout(()=>{gp.hidden=true;auto=null},1800);
+}
+$('applyAll').onclick=autoOpti;$('autoBtn').onclick=autoOpti;
+$('quit').onclick=async()=>{try{await api('/api/quit',{})}catch(e){}try{window.chrome?.webview?.postMessage('quit')}catch(e){}try{window.m2lApp?.quit()}catch(e){}document.body.innerHTML='<p style="font:14px monospace;padding:40px;color:#a3b3ec">M2L Opti — BUFFER arrêté. Tu peux fermer cette fenêtre.</p>'};
+
+/* ---------- graphe ---------- */
+const cv=$('cv'),cx=cv.getContext('2d'),fig=$('fig'),tip=$('tip');let W=0,H=0,nodes=[],links=[],packets=[],hover=null,t0=performance.now();
+function size(){const r=fig.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);cx.setTransform(d,0,0,d,0,0)}
+const ro=new ResizeObserver(size);ro.observe(fig);
+function build(){
+ // Maillage façon vidéo : une bulle par module + une par réglage réel, réparties sur une grille, reliées à leurs voisines
+ const list=[];mods.forEach(m=>{list.push({m});const k=Math.max(1,Math.min(4,m.steps||2));for(let j=0;j<k;j++)list.push({m,j,k,sub:1})});
+ const N=list.length+1,ratio=Math.max(.8,(W||1200)/(H||560));
+ const cols=Math.max(5,Math.round(Math.sqrt(N*ratio))),rows=Math.ceil(N/cols)+(Math.ceil(N/cols)*cols-N<cols?0:0);
+ const R=Math.ceil(N/cols);const cells=[];for(let r=0;r<R;r++)for(let c=0;c<cols;c++)cells.push({r,c});
+ const cr=Math.floor((R-1)/2),cc=Math.floor((cols-1)/2);
+ let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+ const free=cells.filter(x=>!(x.r===cr&&x.c===cc));
+ // ordre : modules répartis, réglages près de leur module
+ const order=free.map(x=>({...x,d:Math.hypot(x.r-cr,(x.c-cc)*.8)})).sort((p,q)=>p.d-q.d);
+ const used=new Set([cr+','+cc]);const pos={};
+ const take=(pr,pc)=>{let best=null,bd=1e9;for(const x of cells){const key=x.r+','+x.c;if(used.has(key))continue;const d=Math.hypot(x.r-pr,x.c-pc);if(d<bd){bd=d;best=x}}if(best)used.add(best.r+','+best.c);return best};
+ const parents=mods.map((m,i)=>{const a=i/mods.length*Math.PI*2-Math.PI/2;return{m,r:cr+Math.sin(a)*(R/2-.4),c:cc+Math.cos(a)*(cols/2-.6)}});
+ nodes=[];links=[];
+ const mk=(cell,o)=>{const jx=(rnd()-.5)*.5,jy=(rnd()-.5)*.5;return{...o,gr:cell.r,gc:cell.c,ax:(cell.c+.5+jx)/cols,ay:(cell.r+.5+jy)/R,x:0,y:0,ph:rnd()*6}};
+ const hub=mk({r:cr,c:cc},{id:'hub',hub:1,r:24});hub.ax=(cc+.5)/cols;hub.ay=(cr+.5)/R;nodes.push(hub);
+ parents.forEach(p=>{const cell=take(p.r,p.c);const n=mk(cell,{id:p.m.id,m:p.m,r:13});nodes.push(n);
+  const k=Math.max(1,Math.min(4,p.m.steps||2));for(let j=0;j<k;j++){const c2=take(cell.r,cell.c);if(!c2)break;nodes.push(mk(c2,{id:p.m.id+'#'+j,sat:1,parent:n,j,k,r:10}))}});
+ // liens : voisins de grille (droite, bas, diagonales au hasard) + chaque réglage vers son module
+ const at={};nodes.forEach(n=>at[n.gr+','+n.gc]=n);
+ const seen=new Set();const add=(a,b,t)=>{if(!a||!b||a===b)return;const k=a.id<b.id?a.id+'|'+b.id:b.id+'|'+a.id;if(seen.has(k))return;seen.add(k);links.push([a,b,t])};
+ nodes.forEach(n=>{add(n,at[n.gr+','+(n.gc+1)],0);add(n,at[(n.gr+1)+','+n.gc],0);if(rnd()<.35)add(n,at[(n.gr+1)+','+(n.gc+1)],0);if(rnd()<.25)add(n,at[(n.gr+1)+','+(n.gc-1)],0);if(n.sat)add(n.parent,n,2)});
+ nodes.filter(n=>n.m&&!n.sat).forEach(n=>add(hub,n,1));
+ nodes.forEach(n=>{n.x=n.ax*W;n.y=n.ay*H});
+}
+const sst=n=>n.hub?'on':n.sat?st(n.parent.m):st(n.m);
+function step(t){
+ const px=46,py=40;
+ nodes.forEach(n=>{const tx=px+n.ax*(W-2*px)+Math.cos(t/1700+n.ph)*5,ty=py+n.ay*(H-2*py)+Math.sin(t/2100+n.ph)*5;n.x+=(tx-n.x)*.08;n.y+=(ty-n.y)*.08});
+}
+function burst(id){const n=nodes.find(x=>x.id===id);if(!n)return;const hub=nodes[0];
+ links.filter(l=>l[0]===n||l[1]===n).forEach(([a,b],i)=>{for(let k=0;k<3;k++)packets.push({a:n,b:a===n?b:a,p:k*-.15-i*.05,s:.025,c:COL.on})});
+ for(let k=0;k<4;k++)packets.push({a:n,b:hub,p:k*-.12,s:.018,c:COL.on})}
+function draw(now){
+ const t=now-t0;if(!W){requestAnimationFrame(draw);return}
+ step(t);cx.clearRect(0,0,W,H);
+ links.forEach(([a,b,h])=>{const s1=sst(a),s2=sst(b),busy=s1==='busy'||s2==='busy',live=['on','done'].includes(s1)&&['on','done'].includes(s2);
+  cx.strokeStyle=busy?'#ffb02088':live?'#3dffc866':'#3dffc81f';cx.lineWidth=h===1?1.1:.9;cx.setLineDash(h===1?[3,5]:[]);
+  cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke()});
+ cx.setLineDash([]);
+ if(wave!=null){const age=(now-wave)/1400;if(age>1)wave=null;else{const Rr=age*Math.hypot(W,H)*.6,h0=nodes[0];cx.save();cx.globalAlpha=(1-age)*.7;cx.strokeStyle='#3dffc8';cx.lineWidth=2;cx.shadowColor='#3dffc8';cx.shadowBlur=18;cx.beginPath();cx.arc(h0.x,h0.y,Rr,0,7);cx.stroke();cx.restore()}}
+ links.forEach(([a,b,h],i)=>{const s1=sst(a),s2=sst(b);if(!(['on','done','busy'].includes(s1)&&['on','done','busy'].includes(s2)))return;if(i%3)return;
+  const busy=s1==='busy'||s2==='busy',p=((t*(busy?.0011:.00035))+i*.37)%1;dot(a.x+(b.x-a.x)*p,a.y+(b.y-a.y)*p,2,busy?COL.busy:COL.on)});
+ packets=packets.filter(k=>(k.p+=k.s)<1);packets.forEach(k=>{if(k.p<0)return;dot(k.a.x+(k.b.x-k.a.x)*k.p,k.a.y+(k.b.y-k.a.y)*k.p,3,k.c)});
+ nodes.forEach(n=>{
+  if(n.hub){const c=stats.cpu>80?COL.err:COL.on;ring(n,c,t,n.r+10,[2,4]);ring(n,'#3dffc8',-t*.6,n.r+19,[1,8]);glow(n.x,n.y,n.r,c,1);
+   cx.fillStyle='#0b1550';cx.beginPath();cx.arc(n.x,n.y,n.r-6,0,7);cx.fill();
+   cx.fillStyle='#eafff8';cx.font='700 13px Consolas,monospace';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(Math.round(stats.cpu||0)+'%',n.x,n.y-2);
+   cx.fillStyle='#9fb0e8';cx.font='8px Consolas,monospace';cx.fillText('CPU',n.x,n.y+9);return}
+  const s=sst(n);let lit=s==='on'||s==='done';
+  if(n.sat&&s==='busy')lit=((t/220+n.j)%n.k)<1.2;
+  const c=s==='busy'&&(lit||!n.sat)?COL.busy:s==='err'?COL.err:lit?(s==='done'?COL.done:COL.on):COL.off;
+  const pulse=s==='busy'&&!n.sat?1+Math.sin(t/120)*.15:1,r=n.r*pulse;
+  ring(n,c,t*(s==='busy'?3:1)+n.ph*400,r+7,[2,4]);
+  glow(n.x,n.y,r,c,lit||s==='busy'?1:.45);
+  const isSel=n.id===sel||(n.sat&&n.parent.id===sel);
+  if(n.id===sel){cx.strokeStyle='#ffffff';cx.lineWidth=1.5;cx.beginPath();cx.arc(n.x,n.y,r+13,0,7);cx.stroke()}
+  const hv=hover&&(hover===n||(hover.sat?hover.parent===n:false));
+  if(!n.sat&&(n.id===sel||hv)){cx.fillStyle='#ffffff';cx.font='600 11px Consolas,monospace';cx.textAlign='center';cx.textBaseline='top';cx.fillText(n.m.name,n.x,n.y+r+16)}
+ });
+ requestAnimationFrame(draw);
+}
+function dot(x,y,r,c){cx.save();cx.shadowColor=c;cx.shadowBlur=10;cx.fillStyle=c;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.restore()}
+function ring(n,c,t,r,dash){cx.save();cx.strokeStyle=c+'aa';cx.lineWidth=1.1;cx.setLineDash(dash);cx.lineDashOffset=-t/40;cx.beginPath();cx.arc(n.x,n.y,r,0,7);cx.stroke();cx.restore()}
+function glow(x,y,r,c,a){cx.save();cx.globalAlpha=a;cx.shadowColor=c;cx.shadowBlur=24;const g=cx.createRadialGradient(x-r*.25,y-r*.3,r*.1,x,y,r);g.addColorStop(0,'#ffffff');g.addColorStop(.3,c);g.addColorStop(1,c+'66');cx.fillStyle=g;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.restore()}
+function hit(e){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;const n=nodes.find(n=>!n.hub&&Math.hypot(n.x-x,n.y-y)<n.r+8);return n?(n.sat?n.parent:n):null}
+cv.addEventListener('mousemove',e=>{hover=hit(e);cv.style.cursor=hover?'pointer':'default';
+ if(hover){const r=fig.getBoundingClientRect();tip.textContent=`${hover.m.name} · ${{on:'actif',off:'inactif',done:'fait',busy:'injection…',err:'erreur'}[st(hover.m)]}`;tip.style.left=Math.min(e.clientX-r.left+14,W-200)+'px';tip.style.top=(e.clientY-r.top+14)+'px';tip.style.opacity=1}else tip.style.opacity=0});
+cv.addEventListener('mouseleave',()=>{hover=null;tip.style.opacity=0});
+cv.addEventListener('click',e=>{const n=hit(e);if(n){sel=n.id;renderInfo()}});
+document.addEventListener('keydown',e=>{if($('modal').style.display==='grid'){if(e.key==='Escape')$('mNo').click();return}
+ if(!mods.length||$('v-buffer').hidden||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;const i=mods.findIndex(m=>m.id===sel);
+ if(e.key==='ArrowRight'||e.key==='ArrowDown'){sel=mods[(i+1)%mods.length].id;renderInfo()}
+ if(e.key==='ArrowLeft'||e.key==='ArrowUp'){sel=mods[(i-1+mods.length)%mods.length].id;renderInfo()}
+ if(e.key==='Enter'&&sel&&!busy)run(sel,'apply')});
+
+/* ---------- onglets ---------- */
+let diagLoaded=false,whLoaded=false;
+window.M2L={hooks:{},api,log,ask,isBusy:()=>busy,setBusy:v=>{busy=v}};
+function show(v){
+ if(!$('v-'+v))v='buffer';
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===v));
+ document.querySelectorAll('.view').forEach(s=>s.hidden=s.id!=='v-'+v);
+ sv('m2l.view',v);
+ if(v==='diag'&&!diagLoaded)scan();
+ if(v==='perso'&&!whLoaded)loadWh();
+ const h=M2L.hooks[v];if(h)h();
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
+
+/* ---------- diagnostic ---------- */
+const TYPES={bsod:'Écran bleu',shutdown:'Arrêt brutal',hw:'Matériel',gpu:'Pilote GPU',app:'Appli'};
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+const fmtD=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})};
+async function scan(){
+ const b=$('dScan');b.disabled=true;b.textContent='Analyse…';diagLoaded=true;
+ const line=log('DIAG','Lecture des journaux Windows (30 jours)…','busy');
+ try{
+  const d=await api('/api/diag');const c=d.counts||{};
+  const sc=d.score,col=sc>=85?'#3dffc8':sc>=60?'#ff8a3d':'#ff2d6f';
+  const S=$('dScore');S.style.setProperty('--p',sc);S.style.setProperty('--sc',col);S.firstChild.textContent=sc;
+  const tot=(c.bsod||0)+(c.shutdown||0)+(c.hw||0)+(c.gpu||0)+(c.app||0);
+  $('dVerdict').textContent=sc>=85?'PC stable':sc>=60?'Quelques soucis à surveiller':'PC instable';
+  $('dVerdict').style.color=col;
+  $('dSub').textContent=tot?`${tot} incident(s) sur ${d.days} jours. Regarde les conseils sous chaque incident, en commençant par les plus graves (écrans bleus, erreurs matérielles).`:`Aucun plantage relevé sur ${d.days} jours.`;
+  const cn=$('dCnt');cn.innerHTML='';
+  [['bsod','Écrans bleus','#7f9cff'],['shutdown','Arrêts brutaux','#ff8a3d'],['hw','Erreurs matérielles','#ff6b86'],['gpu','Pilote GPU relancé','#c99bff'],['app','Crashs / gels d\'applis','#8b9dff'],['dumps','Fichiers minidump','#a3b3ec']].forEach(([k,l,co])=>{
+   const v=k==='dumps'?d.dumps:(c[k]||0);const x=el('div');const bb=el('b',null,v);bb.style.color=v?co:'#34448f';x.append(bb,el('span',null,l));cn.appendChild(x)});
+  const tp=$('dTop');tp.innerHTML='';
+  const ta=d.topApps||[];
+  if(!ta.length)tp.appendChild(el('div','empty','Aucune appli en cause.'));
+  else{const mx=Math.max(...ta.map(a=>a.n));ta.forEach(a=>{const r=el('div','bar');const n=el('span','n',a.name);n.title=a.name;n.style.overflow='hidden';n.style.textOverflow='ellipsis';n.style.whiteSpace='nowrap';
+   const t=el('span','t');const i=el('i');i.style.width=(a.n/mx*100)+'%';i.style.background='linear-gradient(90deg,#4f46e5,#8b9dff)';i.style.boxShadow='0 0 10px #8b9dff';t.appendChild(i);r.append(n,t,el('span','v',a.n));r.style.gridTemplateColumns='minmax(0,1fr) 90px 28px';tp.appendChild(r)})}
+  const ls=$('dList');ls.innerHTML='';
+  const it=d.items||[];
+  if(!it.length)ls.appendChild(el('div','empty','Rien à signaler : aucun plantage sur 30 jours.'));
+  it.forEach(e=>{const r=el('div','ev');r.append(el('span','bd b-'+e.type,TYPES[e.type]||e.type),el('span','ti',e.title));
+   r.append(el('span','dt',[fmtD(e.t),e.detail].filter(Boolean).join(' · ')));if(e.hint)r.append(el('span','hi','→ '+e.hint));ls.appendChild(r)});
+  $('dWhen').textContent='Analysé à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  line.className='ln ok';line.querySelector('.pb i').style.width='100%';
+  log('OK',`Diagnostic : ${tot} incident(s), score ${sc}/100`,'ok');
+ }catch(e){line.className='ln err';log('ERREUR','Diagnostic : '+e.message,'err')}
+ b.disabled=false;b.textContent='Analyser';
+}
+$('dScan').onclick=scan;
+
+/* ---------- personnalisation / Windhawk ---------- */
+const MODS=[
+ ['windows-11-taskbar-styler','Taskbar Styler','Thèmes complets pour la barre des tâches, dont ceux de la communauté.'],
+ ['windows-11-start-menu-styler','Start Menu Styler','Thèmes pour le menu Démarrer.'],
+ ['taskbar-clock-customization','Horloge personnalisée','Format, police, couleurs et infos en plus sur l\'horloge de la barre des tâches.'],
+ ['taskbar-icon-size','Taille des icônes','Règle la hauteur de la barre des tâches et la taille des icônes.'],
+ ['taskbar-volume-control','Volume à la molette','Change le volume en scrollant sur la barre des tâches.'],
+ ['explorer-details-better-file-sizes','Taille des dossiers','Affiche la taille des dossiers dans l\'Explorateur, avec des unités lisibles.'],
+ ['windows-11-file-explorer-styler','Explorer Styler','Thèmes pour l\'Explorateur de fichiers.'],
+ ['dark-menus','Menus sombres','Active le mode sombre sur les anciens menus Windows.']
+];
+(function(){const g=$('wMods');MODS.forEach(([s,n,d])=>{const c=el('div','mod');const a=el('a',null,'Voir le mod ↗');a.href='https://windhawk.net/mods/'+s;a.target='_blank';a.rel='noopener';c.append(el('b',null,n),el('p',null,d),a);g.appendChild(c)})})();
+function paintWh(w){
+ $('wDot').classList.toggle('on',!!w.installed);
+ $('wTitle').textContent=w.installed?'Windhawk est installé':'Windhawk n\'est pas installé';
+ $('wSub').textContent=w.installed?'Ouvre-le pour gérer tes mods, ou choisis un mod conseillé plus bas.':(w.winget?'Installation automatique avec winget (gratuit, open source).':'winget introuvable : télécharge Windhawk sur windhawk.net.');
+ $('wInstall').hidden=!!w.installed||!w.winget;$('wOpen').hidden=!w.installed;
+}
+async function loadWh(){whLoaded=true;try{paintWh(await api('/api/windhawk'))}catch(e){$('wSub').textContent='Erreur : '+e.message}}
+async function whAct(action){
+ if(busy)return;
+ if(action==='install'&&!await ask('Installer Windhawk','Windhawk va être téléchargé et installé avec winget. Rappel : il ne booste pas les FPS, et certains anti-cheats peuvent mal réagir. Continuer ?'))return;
+ busy=true;const btn=action==='install'?$('wInstall'):$('wOpen');btn.disabled=true;
+ const line=log('WINDHAWK',action==='install'?'Installation en cours (peut prendre une minute)…':'Ouverture…','busy');
+ try{const r=await api('/api/windhawk',{action});(r.log||[]).forEach(l=>log('SORTIE',l,'out'));paintWh(r.state);line.className='ln '+(r.ok?'ok':'err');line.querySelector('.pb i').style.width='100%';
+  log(r.ok?'OK':'ERREUR',r.ok?(action==='install'?'Windhawk installé':'Windhawk ouvert'):'Windhawk : échec',r.ok?'ok':'err')}
+ catch(e){line.className='ln err';log('ERREUR','Windhawk : '+e.message,'err')}
+ btn.disabled=false;busy=false;
+}
+$('wInstall').onclick=()=>whAct('install');$('wOpen').onclick=()=>whAct('open');
+
+/* ---------- stats ---------- */
+const up=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h} h ${m} min`:`${m} min`};
+async function poll(){
+ if(document.hidden)return;
+ try{stats=await api('/api/stats');fails=0;$('ban').style.display='none';
+  $('kCpu').textContent=stats.cpu.toFixed(0)+' %';$('kCpu').className=stats.cpu>80?'o':'g';
+  $('kRam').textContent=`${stats.ram.toFixed?stats.ram.toFixed(0):stats.ram} % · ${stats.ramUsed}/${stats.ramTotal} Go`;$('kUp').textContent=up(stats.uptime);
+ }catch(e){if(++fails>=3)$('ban').style.display='block'}
+}
+async function init(){
+ log('BOOT','Initialisation du BUFFER…','out');
+ try{
+  const s=await api('/api/state');mods=s.modules;admin=s.admin;demo=s.demo;
+  $('ver').textContent='v'+(window.m2lApp?.version||s.version);if(window.m2lApp?.checkUpdate){const v=$('ver');v.style.cursor='pointer';v.title='Rechercher une mise à jour';v.onclick=()=>window.m2lApp.checkUpdate()}
+  $('mode').textContent=demo?'MODE DÉMO':'MODE RÉEL';$('mode').classList.toggle('warn',demo);
+  $('kAdm').textContent=admin?'OUI':'NON';$('kAdm').className=admin?'g':'o';
+  const sy=$('sys');sy.innerHTML='';[['CPU',s.info.cpu],['GPU',s.info.gpu],['OS',s.info.os]].forEach(([k,v])=>{const d=document.createElement('div');d.innerHTML='<span></span> <b></b>';d.firstChild.textContent=k+' :';d.lastChild.textContent=v||'…';sy.appendChild(d)});
+  size();build();sel=mods[0]?.id;render();
+  log('OK',`${mods.length} modules chargés · ${mods.filter(m=>m.on).length} déjà actifs`,'ok');
+  if(demo)log('INFO','Mode démo : aucune modification réelle du système','out');
+  else if(!admin)log('ERREUR','Pas de droits admin : relance M2L_Buffer.bat','err');
+  if(s.info.cpu==='…')setTimeout(async()=>{try{const s2=await api('/api/state');const d=$('sys').querySelectorAll('b');[s2.info.cpu,s2.info.gpu,s2.info.os].forEach((v,i)=>d[i].textContent=v)}catch(e){}},6000);
+ }catch(e){log('ERREUR','Impossible de joindre le serveur : '+e.message,'err');$('ban').style.display='block'}
+ poll();setInterval(poll,1500);requestAnimationFrame(draw);
+ const v0=ld('m2l.view','buffer');if(v0!=='buffer'&&$('v-'+v0))show(v0);
+}
+window.m2lApp?.onCommand?.(c=>{if(c==='auto')autoOpti();else if(c.startsWith('view:'))show(c.slice(5))});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+init();
+}
+</script>
+<script src="tabs.js"></script>
+</body>
+</html>
