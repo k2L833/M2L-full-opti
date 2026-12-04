@@ -76,6 +76,8 @@ foreach ($m in 'prio', 'visual', 'gamedvr', 'gamesprio', 'mouse', 'netthrottle',
   $r = Post-Api '/api/run' @{ id = $m; action = 'revert' }
   if ($r.ok) { Ok "$m annulé" } else { Ko "$m annuler : $(@($r.log) -join ' | ')" }
 }
+$x = Post-Api '/api/diag' @{ action = 'export' }
+if ($x.ok -and (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'M2L support\rapport.txt'))) { Ok "export support : $(@($x.log) -join ' ')" } else { Ko "export support : $(@($x.log) -join ' | ')" }
 $d = Post-Api '/api/run' @{ id = 'dns'; action = 'apply' }
 if ($d.ok) { Ok 'dns exécuté' } else { Ko "dns : $(@($d.log) -join ' | ')" }
 

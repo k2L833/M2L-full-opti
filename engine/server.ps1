@@ -329,6 +329,95 @@ $BugNames = @{
   '0x00000019' = @('BAD_POOL_HEADER', 'Pilote ou RAM.')
 }
 
+# ===========================================================================
+# ANALYSE DES FICHIERS D'ÉCRAN BLEU (minidump) : quel pilote a planté ?
+# ===========================================================================
+$KnownDrivers = @{
+  'nvlddmkm.sys' = 'Pilote graphique NVIDIA'; 'amdkmdag.sys' = 'Pilote graphique AMD'; 'atikmdag.sys' = 'Pilote graphique AMD'; 'atikmpag.sys' = 'Pilote graphique AMD'
+  'igdkmd64.sys' = 'Pilote graphique Intel'; 'igdkmdn64.sys' = 'Pilote graphique Intel'; 'dxgkrnl.sys' = 'Noyau graphique de Windows (souvent déclenché par le pilote graphique)'; 'dxgmms2.sys' = 'Gestion mémoire graphique de Windows (souvent le pilote graphique)'
+  'rt640x64.sys' = 'Carte réseau Realtek'; 'rtwlane.sys' = 'Wi-Fi Realtek'; 'netwtw10.sys' = 'Wi-Fi Intel'; 'netwtw14.sys' = 'Wi-Fi Intel'; 'e1d68x64.sys' = 'Carte réseau Intel'
+  'ndis.sys' = 'Pile réseau de Windows (souvent un pilote réseau ou un VPN)'; 'tcpip.sys' = 'Pile réseau de Windows (souvent un pilote réseau, VPN ou antivirus)'
+  'stornvme.sys' = 'Pilote SSD NVMe de Windows'; 'storahci.sys' = 'Pilote disques SATA de Windows'; 'iastora.sys' = 'Pilote stockage Intel RST'; 'amdsata.sys' = 'Pilote SATA AMD'
+  'volsnap.sys' = 'Copies de volume (points de restauration)'; 'fltmgr.sys' = 'Filtres de fichiers de Windows (souvent un antivirus ou un logiciel de sauvegarde)'
+  'amdppm.sys' = 'Gestion d''énergie du processeur AMD'; 'amdpsp.sys' = 'Processeur de sécurité AMD (PSP)'; 'amdfendr.sys' = 'Pilote AMD'; 'amdi2c.sys' = 'Pilote I2C AMD'
+  'ntoskrnl.exe' = 'Noyau de Windows (le vrai coupable est souvent un pilote ou la RAM)'; 'hal.dll' = 'Couche matérielle de Windows (souvent matériel ou BIOS)'
+  'win32kfull.sys' = 'Affichage de Windows'; 'win32kbase.sys' = 'Affichage de Windows'; 'usbxhci.sys' = 'Contrôleur USB'; 'hidclass.sys' = 'Périphériques USB (souris, clavier, casque)'
+  'vgk.sys' = 'Anti-cheat Riot Vanguard'; 'easyanticheat.sys' = 'Anti-cheat EasyAntiCheat'; 'easyanticheat_eos.sys' = 'Anti-cheat EasyAntiCheat'; 'beservice.sys' = 'Anti-cheat BattlEye'
+}
+
+function Get-DumpDriver([string]$path) {
+  try { $b = [IO.File]::ReadAllBytes($path) } catch { return $null }
+  if ($b.Length -lt 0x3000 -or [Text.Encoding]::ASCII.GetString($b, 0, 8) -ne 'PAGEDU64') { return $null }
+  $u32 = { param($o) [BitConverter]::ToUInt32($b, $o) }
+  $u64 = { param($o) [BitConverter]::ToUInt64($b, $o) }
+  $code = & $u32 0x38
+  $p = @((& $u64 0x40), (& $u64 0x48), (& $u64 0x50), (& $u64 0x58))
+  $kmin = [uint64]::Parse('FFFF800000000000', 'HexNumber')
+  # Adresses candidates : l'adresse fautive selon le code, puis tous les paramètres qui ressemblent à une adresse noyau
+  $cand = New-Object System.Collections.Generic.List[uint64]
+  switch ($code) { 0x7E { $cand.Add($p[1]) } 0x1E { $cand.Add($p[1]) } 0x8E { $cand.Add($p[1]) } 0x50 { $cand.Add($p[2]) } 0xD1 { $cand.Add($p[3]) } 0x0A { $cand.Add($p[3]) } 0x3B { $cand.Add($p[1]) } }
+  try { $cand.Add((& $u64 0xF10)) } catch {}
+  foreach ($x in $p) { if ($x -ge $kmin) { $cand.Add($x) } }
+  # Liste des pilotes (vidage « triage ») : on retrouve la taille des entrées en validant la structure
+  $t = 0x2000
+  $drvOff = & $u32 ($t + 0x30); $drvCnt = & $u32 ($t + 0x34); $spOff = & $u32 ($t + 0x38); $spSize = & $u32 ($t + 0x3C)
+  $drivers = $null
+  if ($drvCnt -gt 0 -and $drvCnt -lt 1000 -and $drvOff -lt $b.Length -and $spOff -lt $b.Length) {
+    foreach ($stride in 0x98, 0xA0, 0xA8, 0xB0, 0xB8, 0xC0, 0x90, 0xC8, 0xD0, 0x88, 0x80) {
+      $ok = $true; $list = New-Object System.Collections.Generic.List[object]
+      for ($i = 0; $i -lt $drvCnt; $i++) {
+        $e = $drvOff + $i * $stride
+        if ($e + 8 + 0x48 -gt $b.Length) { $ok = $false; break }
+        $no = & $u32 $e; $base = & $u64 ($e + 8 + 0x30); $size = & $u32 ($e + 8 + 0x40)
+        if ($no -lt $spOff -or $no -ge $spOff + $spSize -or $base -lt $kmin -or $size -eq 0 -or $size -gt 0x20000000) { $ok = $false; break }
+        $len = & $u32 $no
+        if ($len -eq 0 -or $len -gt 260 -or $no + 4 + $len * 2 -gt $b.Length) { $ok = $false; break }
+        $list.Add([pscustomobject]@{ name = [Text.Encoding]::Unicode.GetString($b, $no + 4, $len * 2); base = $base; size = [uint64]$size })
+      }
+      if ($ok) { $drivers = $list; break }
+    }
+  }
+  $hit = $null; $addr = $null
+  if ($drivers) {
+    foreach ($a in $cand) { $d = $drivers | Where-Object { $a -ge $_.base -and $a -lt ($_.base + $_.size) } | Select-Object -First 1; if ($d) { $hit = $d.name; $addr = $a; break } }
+  }
+  $info = ''; $company = ''
+  if ($hit) {
+    $k = $hit.ToLower(); if ($KnownDrivers.ContainsKey($k)) { $info = $KnownDrivers[$k] }
+    foreach ($dir in "$env:SystemRoot\System32\drivers", "$env:SystemRoot\System32") {
+      $f = Join-Path $dir $hit
+      if (Test-Path $f) { $vi = (Get-Item $f).VersionInfo; $company = "$($vi.CompanyName)".Trim(); if (-not $info) { $info = "$($vi.FileDescription)".Trim() }; break }
+    }
+  }
+  return [ordered]@{ code = ('0x{0:X8}' -f $code); driver = $hit; info = $info; company = $company; parsed = [bool]$drivers; drivers = $(if ($drivers) { $drivers.Count } else { 0 }) }
+}
+
+function Export-Support {
+  $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) 'M2L support'
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  $n = 0
+  foreach ($f in @(Get-ChildItem "$env:SystemRoot\Minidump" -Filter *.dmp -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5)) {
+    Copy-Item $f.FullName -Destination $dest -Force; $n++
+  }
+  $rep = New-Object System.Collections.Generic.List[string]
+  $rep.Add("M2L Opti — rapport de support — $(Get-Date -Format 'dd/MM/yyyy HH:mm')")
+  $rep.Add("Windows : $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).BuildNumber)")
+  $rep.Add("CPU : $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)")
+  $rep.Add("GPU : $((Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) ($($_.DriverVersion))" }) -join ' / ')")
+  $rep.Add(''); $rep.Add('== Écrans bleus (30 jours) ==')
+  foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1001; StartTime = (Get-Date).AddDays(-30) } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'WER-SystemErrorReporting|BugCheck' })) {
+    $line = "$($e.TimeCreated.ToString('dd/MM HH:mm'))  $(($e.Message -replace '\s+', ' '))"
+    if ($e.Message -match '([A-Z]:\\[^ ]+\.dmp)') { $dd = Get-DumpDriver $Matches[1]; if ($dd -and $dd.driver) { $line += "  => PILOTE : $($dd.driver) ($($dd.info); $($dd.company))" } }
+    $rep.Add($line)
+  }
+  $rep.Add(''); $rep.Add('== Pilotes et mises à jour installés (30 jours) ==')
+  foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WindowsUpdateClient'; Id = 19; StartTime = (Get-Date).AddDays(-30) } -ErrorAction SilentlyContinue)) { $rep.Add("$($e.TimeCreated.ToString('dd/MM HH:mm'))  $($e.Properties[0].Value)") }
+  $rep.Add(''); $rep.Add('== Journal M2L ==')
+  if (Test-Path $LogFile) { foreach ($l in @(Get-Content $LogFile -Tail 60 -Encoding UTF8)) { $rep.Add($l) } }
+  Set-Content -Path (Join-Path $dest 'rapport.txt') -Value $rep -Encoding UTF8
+  return @{ ok = $true; lines = @("Exporté dans $dest : $n fichier(s) d'écran bleu + rapport.txt"); path = $dest }
+}
+
 function Get-Diag {
   if ($Demo) {
     $n = Get-Date
@@ -350,9 +439,15 @@ function Get-Diag {
     if ($e.ProviderName -notmatch 'WER-SystemErrorReporting|BugCheck') { continue }
     $code = ''; if ($e.Message -match '0x[0-9a-fA-F]{8}') { $code = $Matches[0].ToLower() }
     $bn = $BugNames[$code]
+    $drv = $null; if ($e.Message -match '([A-Z]:\\[^ ]+\.dmp)') { $drv = Get-DumpDriver $Matches[1] }
+    $det = $code; $hint = $(if ($bn) { $bn[1] } else { 'Note le code et garde le fichier de C:\Windows\Minidump pour une analyse.' })
+    if ($drv -and $drv.driver) {
+      $det = "$code · pilote en cause : $($drv.driver)" + $(if ($drv.info) { " ($($drv.info))" } else { '' }) + $(if ($drv.company) { " — $($drv.company)" } else { '' })
+      $hint = "Le plantage vient de $($drv.driver). Mets à jour ou réinstalle ce pilote depuis le site de son fabricant" + $(if ($drv.company) { " ($($drv.company))" } else { '' }) + ", ou reviens à un point de restauration d'avant son installation."
+    }
     $items.Add([ordered]@{ t = $e.TimeCreated.ToString('o'); type = 'bsod'
-      title = $(if ($bn) { "Écran bleu — $($bn[0])" } else { "Écran bleu $code" }); detail = $code
-      hint = $(if ($bn) { $bn[1] } else { 'Note le code et garde le fichier de C:\Windows\Minidump pour une analyse.' }) })
+      title = $(if ($bn) { "Écran bleu — $($bn[0])" } else { "Écran bleu $code" }); detail = $det; driver = $(if ($drv) { $drv.driver } else { $null })
+      hint = $hint })
   }
   foreach ($e in (& $q @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; StartTime = $since } 60)) {
     $items.Add([ordered]@{ t = $e.TimeCreated.ToString('o'); type = 'shutdown'; title = 'Arrêt brutal'; detail = "Le PC ne s'est pas éteint proprement"
@@ -1410,6 +1505,12 @@ while ($running -and $listener.IsListening) {
         Write-BufLog ("$id $action $okTxt | " + (($res.lines | Select-Object -Last 6) -join ' | '))
         $last = $null; if ($State.last.ContainsKey($id)) { $last = $State.last[$id] }
         Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines | Select-Object -Last 30); on = [bool]$State.applied[$id]; last = $last })
+      }
+      'POST /api/diag' {
+        if (-not $Demo -and -not $IsAdmin) { Send-Json $ctx 403 @{ error = 'Lance M2L Opti en administrateur.' }; break }
+        $res = if ($Demo) { @{ ok = $true; lines = @('[démo] Exporté dans le dossier « M2L support » du Bureau') } } else { Export-Support }
+        Write-BufLog ("support export | " + ($res.lines -join ' | '))
+        Send-Json $ctx 200 ([ordered]@{ ok = $res.ok; log = @($res.lines) })
       }
       'GET /api/diag' {
         Write-Host '  > diagnostic'
